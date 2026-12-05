@@ -70,18 +70,12 @@ class Field:
 
 @dataclass(frozen=True, slots=True)
 class Group:
-    """A section of the form.
-
-    ``toggle`` marks a section that is switched on and off as a unit rather than key by key — `[stock]`,
-    whose keys are mandatory together, so leaving the header behind with all of them commented out
-    would produce the present-but-empty section the loader refuses.
-    """
+    """A section of the form."""
 
     section: str
     title: str
     fields: tuple[Field, ...]
     help: str = ""
-    toggle: bool = False
 
 
 _MACH3_ONLY = ("dialect", "name", ("mach3",))
@@ -281,7 +275,7 @@ KINEMATICS = Group(
             default="table",
             help=(
                 "'table' rotates the part, 'head' swings the tool. A rotating table also means a "
-                "fixed [stock] box stops describing where the stock is once A moves."
+                "fixed box of stock stops describing where the stock is once A moves."
             ),
         ),
         Field(
@@ -336,98 +330,6 @@ SAFETY = Group(
     ),
 )
 
-_BOX_ONLY = ("stock", "shape", ("box",))
-_CYLINDER_ONLY = ("stock", "shape", ("cylinder",))
-
-STOCK = Group(
-    "stock",
-    "Stock",
-    (
-        Field(
-            "stock",
-            "shape",
-            "Shape",
-            Kind.CHOICE,
-            optional=False,
-            choices=("box", "cylinder"),
-            default="box",
-            help=(
-                "A box for prismatic work. A cylinder for a blank on the rotary axis — and that is "
-                "the one the check can still judge once A moves, because a cylinder concentric with "
-                "the rotary axis is unchanged by any rotation."
-            ),
-        ),
-        Field("stock", "min", "Minimum corner", Kind.VEC3, optional=False, requires=_BOX_ONLY),
-        Field("stock", "max", "Maximum corner", Kind.VEC3, optional=False, requires=_BOX_ONLY),
-        Field(
-            "stock",
-            "diameter",
-            "Diameter",
-            Kind.LENGTH,
-            optional=False,
-            requires=_CYLINDER_ONLY,
-        ),
-        Field("stock", "length", "Length", Kind.LENGTH, optional=False, requires=_CYLINDER_ONLY),
-        Field(
-            "stock",
-            "axis_min",
-            "Nearer end, along the axis",
-            Kind.LENGTH,
-            optional=False,
-            requires=_CYLINDER_ONLY,
-            help=(
-                "Machine coordinate of the end of the blank nearer the rotary axis's minimum. The "
-                "axis itself is not restated here — it is the kinematics' rotary axis and centreline, "
-                "because only a concentric cylinder is rotation-invariant."
-            ),
-        ),
-    ),
-    toggle=True,
-    help=(
-        "Where the blank is, in MACHINE coordinates — the same frame as the axes and offsets above. "
-        "Every key of the chosen shape is mandatory. This is an envelope, not a material-removal "
-        "model: a rapid through material an earlier pass cleared is reported too, which is why the "
-        "finding is a warning."
-    ),
-)
-
-TOOL = Group(
-    "tool",
-    "Tool",
-    (
-        Field(
-            "tool",
-            "diameter",
-            "Diameter",
-            Kind.LENGTH,
-            optional=False,
-            help=(
-                "The cutter the solid view carves with. There is no tool table — this is ONE tool for "
-                "the whole program, so a program that changes tools is carved wrongly wherever the "
-                "other tool cut, and the view says so."
-            ),
-        ),
-        Field(
-            "tool",
-            "shape",
-            "Shape",
-            Kind.CHOICE,
-            optional=False,
-            choices=("flat", "ball"),
-            default="flat",
-            help=(
-                "Only the cutter's bottom matters to a heightfield. A shape that is neither is refused "
-                "rather than carved as flat, which would leave square corners the part will not have."
-            ),
-        ),
-    ),
-    toggle=True,
-    help=(
-        "Used only to draw the solid view. No verifier reads it: every rule judges the programmed "
-        "centreline, and giving the cutter a width would quietly change what several of them mean."
-    ),
-)
-
 OFFSETS = Group(
     "offsets",
     "Work offsets",
@@ -456,8 +358,6 @@ GROUPS: tuple[Group, ...] = (
     OFFSETS,
     KINEMATICS,
     SAFETY,
-    STOCK,
-    TOOL,
 )
 
 

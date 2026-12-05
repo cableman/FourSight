@@ -4,8 +4,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Current state
 
-**M0–M17 are complete.** `src/`, `tests/` and `pyproject.toml` all exist; the suite is **1868 tests**
-and **runs in one process**: `.venv/bin/pytest -q` is green (1867 passed + 1 skipped, ~26 s).
+**M0–M19 are complete.** `src/`, `tests/` and `pyproject.toml` all exist; the suite is **1860 tests**
+and **runs in one process**: `.venv/bin/pytest -q` is green (1859 passed + 1 skipped, ~26 s).
 CI ran green on Ubuntu and Windows for py3.11 and py3.12 through M5; **the M6 matrix has still not been
 run**, though the reason it was expected to fail no longer holds.
 
@@ -97,7 +97,7 @@ Dependency direction is `parser → machine → sim → verify → fix → gui`.
 
 - **`parser/`** — custom tokenizer and parser (deliberately *not* pygcode, because modal-state control must be owned by us). Resolves modal groups so each `Command` carries a frozen `modal_snapshot`.
 - **`machine/`** — `MachineState` (live position and modal groups during simulation), `MachineProfile` loaded from TOML, and `kinematics.py` for rotary transforms.
-- **`sim/`** — interpolates lines and arcs (G2/G3 in both IJK and R form) plus rotary blending into a `SegmentStore`; `timing.py` derives per-segment durations for the timeline; `solid.py` carves the `[stock]` blank into a display heightfield for the M12 solid view.
+- **`sim/`** — interpolates lines and arcs (G2/G3 in both IJK and R form) plus rotary blending into a `SegmentStore`; `timing.py` derives per-segment durations for the timeline; `solid.py` carves the stock blank into a display heightfield for the M12 solid view; `stock.py` reads the stock diameter from the program header.
 - **`verify/`** — `Rule` base class with a registry; one module per check category under `checks/`; emits `Diagnostic(severity, line, message, fix_ids)`.
 - **`fix/`** — each fix is a transform returning a text diff. Fixes never write the original file; they modify the editor buffer and the user saves explicitly.
 - **`gui/`** — thin Qt/PySide6 layer so logic stays testable. Includes `picking.py`, because batched rendering rules out Qt item picking, and `playback.py`, which owns the animation clock and the tool-marker interpolation so the transport widget stays checkable by eye, and `legend.py`, which turns what is on screen into named colour rows, and `solid_mesh.py`, which turns a carved `SolidField` into closed, outward-facing triangles. None of them import Qt.
@@ -150,25 +150,39 @@ These are the ones that are easy to violate silently. `PLAN.md` has the reasonin
   inch profile's `max_feed = 100.0` and converts it again on write — 25.4× per round trip, silent. And
   regenerating TOML from a parsed profile deletes every comment in `default_4axis.toml`, which is where
   the format is documented. `machine/profile_doc.py` does surgical per-key edits; switching a key off
-  comments it out rather than deleting it. Also: **an unset field must write nothing, never `0`**, and a
-  section whose keys are mandatory together (`[stock]`) toggles as a unit including its header, or the
-  loader refuses the present-but-empty table it would leave behind.
+  comments it out rather than deleting it. Also: **an unset field must write nothing, never `0`**, and
+  every required field must have a loader default, because the form cannot leave a field out.
 - **`profile_doc.apply_dialect_override` duplicates `with_dialect`/`with_arc_centre`** — the second
   deliberate duplication after `sim/timing.py`'s two paths, because the GUI needs the CLI override as
   *text* or the editor would show the wrong dialect and revert it on the next edit.
   `test_profile_doc.py::test_the_document_override_agrees_with_the_profile_one` drives both over every
   combination and demands identical results **and identical refusals**. Do not weaken it.
-- **`[stock]` is an envelope, not a material-removal model**, and `geometry.rapid-into-stock` must stay
+- **The stock and the cutter are set for each run, and no profile file supplies them.** Both change from
+  job to job on one machine, so `[stock]` left the profile in M18 and `[tool]` in M19. The CLI and the
+  GUI put them into the effective profile, the same way the dialect is resolved, and `verify/` and
+  `sim/solid.py` read `MachineProfile.stock` and `.tool` as before. Never pass either as a second value
+  beside the profile: two values can disagree. `MainWindow._on_profile_applied` must carry both over,
+  because the profile text has neither. A program header gives the **diameter only**; `sim/stock.py`
+  completes it with the extent of *all* motion along the rotary axis, so that no move is outside the
+  flat ends. A shorter length lets a rapid pass with no warning. A file that was not on screen before
+  drops the stock of the previous job; a reload keeps it. The cutter stays, because no check reads it.
+- **`sim.stock.apply_stock` is the only way a stock enters a profile, and it must start from the
+  kinematics of the profile file.** With `StockCylinder.z_zero_on_surface` the rotary axis is one radius
+  below Z0, so the function replaces the Z of `centerline_offset`. The kinematics decide the geometry,
+  which is why a change of stock runs the whole pipeline again. `MainWindow._file_kinematics` keeps the
+  file's value while the axis is moved. Apply the function to kinematics that a stock moved already,
+  and switching the choice off leaves the axis where the last blank put it, with no error.
+- **The stock is an envelope, not a material-removal model**, and `geometry.rapid-into-stock` must stay
   a **warning** because of it. It says where the solid started, never what is left of it, so a rapid
   inside it is legitimate whenever an earlier pass cleared that material — which is ordinary pocketing
   output. Promoting the rule to `error` on the grounds that "a collision would break the machine" would
   make `foursight check` exit 1 on correct programs.
-- **A cylinder is rotation-invariant; a box is not.** That asymmetry is the whole reason `[stock]` has
+- **A cylinder is rotation-invariant; a box is not.** That asymmetry is the whole reason the stock has
   two shapes, and it decides several things that look arbitrary otherwise. A box under
   `rotary_mount = "table"` is **refused** with one diagnostic once the program moves A, because it stops
   describing stock that turns with the part. A cylinder concentric with the rotary axis maps onto itself
   under every rotation, so it is checked at every angle — which is why its axis comes from
-  `[kinematics]` and **cannot** be restated in `[stock]`: an off-axis cylinder loses the invariance and
+  `[kinematics]` and **cannot** be restated with the stock: an off-axis cylinder loses the invariance and
   would be silently wrong the moment the part turned.
 - **Withdrawal is exempt from the stock check, and "upward" is the wrong test for a cylinder.** Every cut
   ends with a retract from inside the material, so without an exemption the rule fires on every pass —
@@ -196,7 +210,7 @@ These are the ones that are easy to violate silently. `PLAN.md` has the reasonin
   off, blending off — explicitly, and depends on nothing else in the scene. The marker was always safe:
   `additive` disables the test. Turning depth testing **on** for the toolpath is still not a local
   change; it would make selections flicker or vanish, with no error.
-- **The solid view is a *display* heightfield, and `verify/` must never read it or `[tool]`.** M12
+- **The solid view is a *display* heightfield, and `verify/` must never read it or the cutter.** M12
   amended PLAN.md § Non-Goals rather than overrunning it: dexel removal *for verification* is still out.
   Every rule judges the programmed centreline, and giving the cutter a width would silently change what
   several of them mean — `geometry.axis-travel-exceeded` against a tool edge rather than the spindle
@@ -233,11 +247,6 @@ These are the ones that are easy to violate silently. `PLAN.md` has the reasonin
   square of the radius *in cells*; fixing the cell size lets a large cutter build a 125,000-offset kernel
   and hang. Both the carve and the mesh **wrap the angular seam**; either one left open leaves a defect
   exactly one tool radius wide at exactly one angle, which reads as a feature of the user's program.
-- **`default_4axis.toml`'s switchable blocks must stay bare.** `profile_doc._set_section_active`
-  uncomments a section's header and every `key = value` line **down to the next header**, so a prose line
-  shaped like an assignment sitting inside a toggle section's span is uncommented into a file that is not
-  valid TOML. This is not hypothetical — `[tool]`'s documentation said `shape = "flat"   reaches …` and
-  broke five tests. Explanations go above both blocks; the blocks themselves are header plus keys.
 - **The legend reads its labels and colours off the `Batch` objects, and never restates the palette.**
   `build_batches` already emits `"feed (unverified)"` and the exact RGBA handed to GL; `legend.py`
   capitalises the label for display and owns no second table. That is also why `HIGHLIGHT_COLOR` and
@@ -413,4 +422,6 @@ overridable and set from `PLAN.md`'s requirement rather than from local measurem
 - GUI is verified by a manual test script per milestone, so keep the GUI layer thin.
 - **A modal that no test answers blocks the whole suite, with no message.** `DiffDialog.exec` is stubbed
   by an autouse fixture in `test_profile_dialog.py`, and `QMessageBox.question` by the `window` fixture.
-  A test that builds its own window or dialog must stub them too.
+  A test that builds its own window or dialog must stub them too. `MainWindow._ask_stock` is one of
+  them: the window shows the stock dialog each time a file opens with no stock in its header, and the
+  `window` fixture answers it.

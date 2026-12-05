@@ -9,11 +9,12 @@ than on the kind of problem.
 """
 
 import math
+from dataclasses import replace
 
 import pytest
 
 from conftest import DEFAULT_PROFILE_PATH, diagnose, fixture_text
-from foursight.machine.profile import load_profile, load_profile_text
+from foursight.machine.profile import StockBox, StockCylinder, load_profile, load_profile_text
 from foursight.machine.state import Position
 from foursight.parser.resolver import parse
 from foursight.verify.checks.geometry import arc_geometry
@@ -371,13 +372,12 @@ def test_rotary_travel_is_never_measured_in_millimetres(profile) -> None:
 
 # --------------------------------------------------------------------------- stock envelope (M7)
 
-# 100 x 80 x 20 of stock sitting under the g54 origin, so its top face is machine Z 0.
+# 100 x 80 x 20 of stock sitting under the g54 origin, so its top face is machine Z 0. The stock is
+# set for each run and not read from the profile text, so the helper attaches it.
+BOX = StockBox(min=(0.0, 0.0, -20.0), max=(100.0, 80.0, 0.0))
 STOCK = """
 [machine]
 units = "mm"
-[stock]
-min = [0.0, 0.0, -20.0]
-max = [100.0, 80.0, 0.0]
 [offsets]
 g54 = [0.0, 0.0, 0.0, 0.0]
 """
@@ -390,8 +390,9 @@ RULE = "geometry.rapid-into-stock"
 START = "G21 G90 G17 G94 G54\nS8000 M3\nG0 X50 Y40 Z10\n"
 
 
-def _hits(body: str, profile_text: str = STOCK, *, start: str = START):
-    return of(diagnose(start + body + "M30\n", load_profile_text(profile_text)), RULE)
+def _hits(body: str, profile_text: str = STOCK, *, start: str = START, stock=BOX):
+    profile = replace(load_profile_text(profile_text), stock=stock)
+    return of(diagnose(start + body + "M30\n", profile), RULE)
 
 
 def test_a_rapid_traversing_the_stock_at_depth_is_reported() -> None:
@@ -450,8 +451,8 @@ def test_a_cutting_move_through_uncut_stock_is_not_reported() -> None:
     assert _hits("G1 Z-3 F200\nG1 X90 Y70 F600\n") == []
 
 
-def test_no_stock_section_disables_the_check() -> None:
-    assert _hits("G1 Z-3 F200\nG0 X90 Y70\n", '[machine]\nunits = "mm"\n') == []
+def test_no_stock_disables_the_check() -> None:
+    assert _hits("G1 Z-3 F200\nG0 X90 Y70\n", stock=None) == []
 
 
 def test_the_finding_is_a_warning_not_an_error() -> None:
@@ -571,14 +572,10 @@ def test_arc_radii_in_the_baseline_are_exact(baseline_text) -> None:
 
 # A 50 mm bar on the A axis, which runs along machine X through the g54 origin. 200 mm of it, from
 # X0 to X200. Radius 25, so the top of the bar is Z+25 and its underside Z-25.
+ROD = StockCylinder(diameter=50.0, length=200.0, axis_min=0.0)
 BAR = """
 [machine]
 units = "mm"
-[stock]
-shape = "cylinder"
-diameter = 50.0
-length = 200.0
-axis_min = 0.0
 [kinematics]
 rotary_mount = "table"
 rotary_axis = "x"
@@ -592,7 +589,7 @@ OVER_BAR = "G21 G90 G17 G94 G54\nS8000 M3\nG0 X100 Y0 Z40\n"
 
 
 def _bar(body: str, profile_text: str = BAR):
-    return _hits(body, profile_text, start=OVER_BAR)
+    return _hits(body, profile_text, start=OVER_BAR, stock=ROD)
 
 
 def test_a_rapid_through_the_bar_is_reported() -> None:
@@ -685,7 +682,7 @@ def test_a_box_still_refuses_a_rotating_part_and_points_at_the_cylinder() -> Non
     found = _hits("G1 Z-3 F200\nG1 A90\nG0 X90 Y70\n")
     assert len(found) == 1
     assert "not checked" in found[0].message
-    assert 'shape = "cylinder"' in found[0].message, "the message says what to do about it"
+    assert "cylinder on the rotary axis" in found[0].message, "the message says what to do about it"
 
 
 # ------------------------------------------------------------------- the axis comes from kinematics
@@ -712,6 +709,6 @@ def test_the_cylinder_follows_the_centreline_offset() -> None:
 
 def test_the_message_uses_the_programs_declared_units_for_a_cylinder() -> None:
     inch_start = "G20 G90 G17 G94 G54\nS8000 M3\nG0 X4 Y0 Z1.6\n"
-    found = _hits("G1 Z0.8 F20\nG0 X2\n", BAR, start=inch_start)
+    found = _hits("G1 Z0.8 F20\nG0 X2\n", BAR, start=inch_start, stock=ROD)
     assert len(found) == 1
     assert " in" in found[0].message and "mm" not in found[0].message

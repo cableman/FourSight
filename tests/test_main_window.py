@@ -44,13 +44,20 @@ def profile():
 
 @pytest.fixture
 def window(qt_app, profile, monkeypatch):
-    """A window with modal dialogs stubbed out, so a failure path cannot block the run."""
+    """A window with modal dialogs stubbed out, so a failure path cannot block the run.
+
+    The stock dialog shows each time a file opens with no stock in its header. Its answer here is
+    that of a user who accepts what it shows, so the stock that a test put on the profile stays.
+    """
     from PySide6.QtWidgets import QMessageBox
 
     from foursight.gui.main_window import MainWindow
 
     monkeypatch.setattr(QMessageBox, "warning", staticmethod(lambda *a, **k: None))
     monkeypatch.setattr(QMessageBox, "question", staticmethod(lambda *a, **k: QMessageBox.Discard))
+    monkeypatch.setattr(
+        MainWindow, "_ask_stock", lambda self: (True, self.profile.stock, self.profile.tool)
+    )
     try:
         return MainWindow(profile)
     except Exception as error:  # pragma: no cover - environment-dependent
@@ -1448,3 +1455,133 @@ def test_more_than_one_tool_becomes_a_note_on_the_solid(window, tmp_path, profil
 
     notes = window.viewport.solid_field.notes
     assert any("T1" in note and "T4" in note for note in notes)
+
+
+# --------------------------------------------------------------------------- stock (M18)
+
+# A 50 mm bar on the default profile's X axis, declared the way the Vectric wrapped post does.
+WRAPPED = "( Diameter = 50.000 mm)\nG21 G90 G94 G54\nG0 Z40\nG0 X100\nG1 Z20 F200\nG0 X50\nM30\n"
+
+
+def test_a_header_diameter_sets_the_stock_without_a_question(window, tmp_path, monkeypatch) -> None:
+    from foursight.machine.profile import StockCylinder
+
+    asked = []
+    monkeypatch.setattr(
+        type(window), "_ask_stock", lambda self: asked.append(1) or (False, None, None)
+    )
+    window.open_file_and_wait(write_program(tmp_path, WRAPPED))
+
+    assert asked == []
+    assert window.profile.stock == StockCylinder(diameter=50.0, length=100.0, axis_min=0.0)
+    # The length is not in the file, so the window must say where each number came from.
+    assert (
+        "stock (diameter from the header, length from the toolpath): cylinder, diameter 50 mm, "
+        "from 0 to 100 mm" in window.statusBar().currentMessage()
+    )
+
+
+def test_no_answer_for_a_new_file_means_no_stock(window, tmp_path, profile, monkeypatch) -> None:
+    """The blank of the previous job must not judge the next program."""
+    window.profile = carveable_profile(profile)
+    monkeypatch.setattr(type(window), "_ask_stock", lambda self: (False, None, None))
+    window.open_file_and_wait(write_program(tmp_path, SOLID_PROGRAM))
+
+    assert window.profile.stock is None
+    assert window.profile.tool is not None, "only the stock belongs to the job"
+
+
+def test_a_reload_and_a_profile_change_keep_the_stock_the_user_set(window, tmp_path) -> None:
+    from foursight.machine.profile import StockCylinder
+
+    window.open_file_and_wait(write_program(tmp_path, WRAPPED))
+    longer = StockCylinder(diameter=50.0, length=130.0, axis_min=-10.0)
+    window.set_stock(longer)
+    wait_for_load(window)
+
+    window.reload()
+    wait_for_load(window)
+    assert window.profile.stock == longer, "the header value replaced the change of the user"
+
+    dialog = window.show_profile_dialog()
+    dialog.applied.emit(dialog.document.apply([_edit("tolerance", "rotary_chord", 0.5)]))
+    _settle(window)
+    assert window.profile.tolerance.rotary_chord == 0.5
+    assert window.profile.stock == longer, "the profile text has no stock, so Apply removed it"
+
+
+def test_z_zero_on_the_surface_puts_the_axis_one_radius_below_z0(window, tmp_path) -> None:
+    """The centreline follows the blank, starts from the profile each time, and comes back."""
+    from dataclasses import replace
+
+    from foursight.machine.profile import StockCylinder
+
+    def centreline():
+        return window.profile.kinematics.centerline_offset
+
+    window.open_file_and_wait(write_program(tmp_path, WRAPPED))
+    assert centreline() == (0.0, 0.0, 50.0), "the shipped profile's own centreline"
+
+    window.set_stock(replace(window.profile.stock, z_zero_on_surface=True))
+    wait_for_load(window)
+    assert centreline() == (0.0, 0.0, -25.0)
+    assert "Z zero on its surface" in window.statusBar().currentMessage()
+
+    dialog = window.show_profile_dialog()
+    dialog.applied.emit(dialog.document.apply([_edit("tolerance", "rotary_chord", 0.5)]))
+    _settle(window)
+    assert centreline() == (0.0, 0.0, -25.0), "an applied profile put its own centreline back"
+
+    # A file from the same post says nothing about Z zero, so the last answer stands.
+    thinner = tmp_path / "thinner.nc"
+    thinner.write_text(WRAPPED.replace("50.000", "30.000"), encoding="utf-8")
+    window.open_file_and_wait(thinner)
+    assert centreline() == (0.0, 0.0, -15.0)
+
+    window.set_stock(StockCylinder(diameter=30.0, length=100.0, axis_min=0.0))
+    wait_for_load(window)
+    assert centreline() == (0.0, 0.0, 50.0), "switching the choice off left the axis moved"
+
+
+def test_the_cutter_comes_from_the_dialog_and_stays_for_the_next_file(
+    window, tmp_path, monkeypatch
+) -> None:
+    from foursight.machine.profile import Tool
+
+    ball = Tool(diameter=3.0, shape="ball")
+    monkeypatch.setattr(type(window), "_ask_stock", lambda self: (True, None, ball))
+    window.open_file_and_wait(write_program(tmp_path, SOLID_PROGRAM))
+    assert window.profile.tool == ball
+
+    window.open_file_and_wait(FIXTURES / "baseline_4axis.nc")
+    assert window.profile.tool == ball
+
+
+def test_the_stock_dialog_gives_back_what_it_shows(qt_app, monkeypatch) -> None:
+    from PySide6.QtWidgets import QDialog, QMessageBox
+
+    from foursight.gui.stock_dialog import StockDialog
+    from foursight.machine.profile import StockBox, StockCylinder, Tool
+
+    # Values that are exact in both units, so the comparison is on the dialog and not on rounding.
+    rod = StockCylinder(diameter=25.4, length=50.8, axis_min=-12.7, z_zero_on_surface=True)
+    box = StockBox(min=(0.0, 0.0, -25.4), max=(50.8, 25.4, 0.0))
+    ball = Tool(diameter=6.35, shape="ball")
+    for stock in (None, rod, box):
+        for tool in (None, ball):
+            for units in ("mm", "inch"):
+                dialog = StockDialog(stock, tool, units)
+                assert (dialog.stock(), dialog.tool()) == (stock, tool)
+    assert StockDialog(rod, None, "inch").diameter.value() == 1.0
+    # Under a rotary axis along Z, Z is not radial, so the choice cannot be made.
+    assert StockDialog(rod, None, "mm", z_is_radial=False).stock().z_zero_on_surface is False
+
+    monkeypatch.setattr(QMessageBox, "warning", staticmethod(lambda *a, **k: None))
+    dialog = StockDialog(box, None, "mm")
+    dialog.low[0].setValue(60.0)
+    dialog.accept()
+    assert dialog.result() != QDialog.Accepted, "a box with its minimum above its maximum closed"
+    dialog = StockDialog(None, ball, "mm")
+    dialog.cutter_diameter.setValue(0.0)
+    dialog.accept()
+    assert dialog.result() != QDialog.Accepted, "a cutter with no diameter closed"

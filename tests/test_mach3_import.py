@@ -102,7 +102,7 @@ def test_the_notes_name_what_was_not_imported(review) -> None:
     text = review.notes.toPlainText()
 
     assert "[kinematics].rotary_axis" in text
-    assert "[stock]" in text
+    assert "[offsets]" in text
 
 
 def test_the_notes_keep_the_tag_names_they_are_about(review) -> None:

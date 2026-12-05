@@ -41,12 +41,11 @@ class Edit:
     """One field's new state.
 
     ``section`` is the TOML table path as written in the header without brackets: ``"limits"``,
-    ``"axes.x"``. ``key`` is ``None`` only for a whole-section edit, which is how an optional section is
-    switched off — see `ProfileDocument.apply`.
+    ``"axes.x"``.
     """
 
     section: str
-    key: str | None
+    key: str
     value: Any  # a Python value to render, or UNSET
 
 
@@ -117,19 +116,10 @@ class ProfileDocument:
         return load_profile_text(self.text, path=path)
 
     def apply(self, edits: list[Edit] | tuple[Edit, ...]) -> ProfileDocument:
-        """Return a new document with each edit applied to the text in place.
-
-        An `Edit` whose ``key`` is ``None`` addresses the whole section: ``UNSET`` comments out its
-        header *and* every key under it, and anything else re-activates them. That indirection exists
-        for `[stock]`, whose two bounds are mandatory together — commenting out only the keys would
-        leave a present-but-empty section, which the loader refuses precisely because a half-specified
-        box is a trap. Switching the section off has to take the header with it.
-        """
+        """Return a new document with each edit applied to the text in place."""
         lines = self.text.splitlines(keepends=True)
         for edit in edits:
-            if edit.key is None:
-                lines = _set_section_active(lines, edit.section, active=edit.value is not UNSET)
-            elif edit.value is UNSET:
+            if edit.value is UNSET:
                 lines = _comment_out(lines, edit.section, edit.key)
             else:
                 lines = _set_key(lines, edit.section, edit.key, render(edit.value))
@@ -225,8 +215,8 @@ class _Span:
 def _find_section(lines: list[str], section: str) -> _Span:
     """Locate a section's header and body, whether or not the header is commented out.
 
-    A commented-out header still has to be found, because switching `[stock]` back on means
-    re-activating the block the user (or the shipped profile) left commented rather than appending a
+    A commented-out header still has to be found, because setting a key under it means
+    re-activating the block the user left commented rather than appending a
     second copy of it further down the file.
     """
     header_index: int | None = None
@@ -263,7 +253,7 @@ def _set_key(lines: list[str], section: str, key: str, rendered: str) -> list[st
     if span.header is None:
         return lines + _new_section(lines, section, key, rendered)
     if not span.active:
-        lines = _set_section_active(lines, section, active=True)
+        lines = _activate_section(lines, section)
         span = _find_section(lines, section)
 
     index = _find_key(lines, span, key)
@@ -321,28 +311,20 @@ def _comment_out(lines: list[str], section: str, key: str) -> list[str]:
     return _replaced(lines, index, f"{_indent(body)}# {body.lstrip()}{ending}")
 
 
-def _set_section_active(lines: list[str], section: str, *, active: bool) -> list[str]:
-    """Comment or uncomment a whole section — its header and every line of its body."""
+def _activate_section(lines: list[str], section: str) -> list[str]:
+    """Uncomment a whole section — its header and every key line of its body."""
     lines = list(lines)
     span = _find_section(lines, section)
-    if span.header is None or span.active == active:
+    if span.header is None or span.active:
         return lines
     for index in range(span.header, min(span.end, len(lines))):
         body, ending = _split_ending(lines[index])
         stripped = body.strip()
-        if not stripped:
-            continue
-        indent = _indent(body)
-        if active:
-            # Only a header or a `key = value` is uncommented. Prose inside a switched-off block —
-            # a note about the fixture, or a second shape's keys listed for reference — is left alone,
-            # because uncommenting it would produce a file that is not valid TOML at all. Commenting
-            # *out* needs no such care: everything in the block goes.
-            uncommentable = _HEADER.match(body) or _KEY_LINE.match(body)
-            if stripped.startswith("#") and uncommentable:
-                lines[index] = indent + stripped[1:].lstrip() + ending
-        else:
-            lines[index] = f"{indent}# {stripped}{ending}"
+        # Only a header or a `key = value` is uncommented. Prose inside a switched-off block is left
+        # alone, because uncommenting it would produce a file that is not valid TOML at all.
+        uncommentable = _HEADER.match(body) or _KEY_LINE.match(body)
+        if stripped.startswith("#") and uncommentable:
+            lines[index] = _indent(body) + stripped[1:].lstrip() + ending
     return lines
 
 

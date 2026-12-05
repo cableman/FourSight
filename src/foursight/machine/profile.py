@@ -68,8 +68,6 @@ _SECTIONS = frozenset(
         "offsets",
         "kinematics",
         "safety",
-        "stock",
-        "tool",
         "dialect",
     }
 )
@@ -77,8 +75,6 @@ _KEYS: dict[str, frozenset[str]] = {
     "machine": frozenset({"name", "units"}),
     "dialect": frozenset({"name", "arc_centre", "dwell_units"}),
     "limits": frozenset({"max_feed", "max_spindle_rpm", "max_plunge_feed", "rotary_wrap_warn"}),
-    "stock": frozenset({"shape", "min", "max", "diameter", "length", "axis_min"}),
-    "tool": frozenset({"diameter", "shape"}),
     "tolerance": frozenset({"arc_radius_mismatch", "arc_chord", "rotary_chord"}),
     "kinematics": frozenset({"rotary_mount", "rotary_axis", "centerline_offset", "pivot_to_tip"}),
     "safety": frozenset(
@@ -172,14 +168,26 @@ class Safety:
 # Both are in **machine** coordinates, matching `[axes]` and `[offsets]` and the frame verification
 # runs in. With `g54 = [0, 0, 0, 0]` the two frames coincide, which is the common case, but nothing
 # here may depend on that.
+#
+# The stock is not a profile section. The blank changes from job to job on one machine, so the CLI and
+# the GUI set `MachineProfile.stock` for each run (PLAN.md § Stock is set for each run). Each shape
+# refuses values that describe no solid, because a check against nothing passes every program.
 
 
 @dataclass(slots=True, frozen=True)
 class StockBox:
-    """A rectangular blank, as an axis-aligned box. The 3-axis case."""
+    """A rectangular blank, as an axis-aligned box. The 3-axis case.
+
+    Equal bounds are permitted: a plate of zero thickness is a real blank.
+    """
 
     min: tuple[float, float, float]
     max: tuple[float, float, float]
+
+    def __post_init__(self) -> None:
+        for name, low, high in zip("xyz", self.min, self.max, strict=True):
+            if low > high:
+                raise ValueError(f"stock min {name} {low:g} exceeds max {high:g}")
 
 
 @dataclass(slots=True, frozen=True)
@@ -195,11 +203,22 @@ class StockCylinder:
 
     ``axis_min`` is the machine coordinate, along the rotary axis, of the end of the blank nearer that
     axis's minimum — for `rotary_axis = "x"`, the smaller machine X of the two ends.
+
+    ``z_zero_on_surface`` says how the operator zeroes Z: on the top of the blank, and not on the rotary
+    axis. The axis is then one radius below Z0, so it moves when the diameter changes.
+    `sim.stock.apply_stock` puts that into the kinematics of the run.
     """
 
     diameter: float
     length: float
     axis_min: float
+    z_zero_on_surface: bool = False
+
+    def __post_init__(self) -> None:
+        for name in ("diameter", "length"):
+            value = getattr(self, name)
+            if value <= 0.0:
+                raise ValueError(f"stock {name} must be greater than zero, got {value:g}")
 
     @property
     def radius(self) -> float:
@@ -238,10 +257,23 @@ class Tool:
     giving the cutter a width would change what several of them mean — `geometry.axis-travel-exceeded`
     against a tool edge rather than the spindle centre is a different check, not a better one. This is a
     display input, and keeping it out of `verify/` is what stops it becoming one by accident.
+
+    Like the stock, it is not a profile section: the cutter changes from job to job, so the GUI sets
+    it for each run. A diameter that is not above zero describes no cutter, and a carve with it leaves
+    a blank that reads as "the program removes no material". A shape the carve cannot model is refused
+    and not carved as flat.
     """
 
     diameter: float
     shape: str = "flat"
+
+    def __post_init__(self) -> None:
+        if self.diameter <= 0.0:
+            raise ValueError(f"tool diameter must be greater than zero, got {self.diameter:g}")
+        if self.shape not in TOOL_SHAPES:
+            raise ValueError(
+                f"tool shape must be one of {', '.join(TOOL_SHAPES)}, got {self.shape!r}"
+            )
 
     @property
     def radius(self) -> float:
@@ -292,10 +324,12 @@ class MachineProfile:
     safety: Safety = field(default_factory=Safety)
     # None means "no stock declared", which disables the interference check rather than assuming a
     # box. A guessed envelope would report confidently on a solid that is not on the table.
+    # No profile file supplies this value. The CLI and the GUI set it for each run with `replace`.
     stock: StockEnvelope | None = None
     # None means "no cutter declared", which disables the solid view rather than carving with a
     # plausible-looking default. A guessed 6 mm end mill would produce a shaded, authoritative-looking
     # part that is the wrong shape everywhere, which is the one output this project refuses to make.
+    # No profile file supplies this value. The GUI sets it for each run, as it does the stock.
     tool: Tool | None = None
     dialect: DialectSettings = field(default_factory=DialectSettings)
     # Reported rather than raised, so a newer profile still loads — but the CLI must surface these:
@@ -372,8 +406,6 @@ def _build(data: dict, *, path: Path | None) -> MachineProfile:
         offsets=_offsets(data.get("offsets", {}), scale, unknown),
         kinematics=kinematics,
         safety=_safety(_section(data, "safety", unknown), scale),
-        stock=_stock(_section(data, "stock", unknown), scale, present="stock" in data),
-        tool=_tool(_section(data, "tool", unknown), scale, present="tool" in data),
         dialect=_dialect(_section(data, "dialect", unknown)),
         unknown_keys=tuple(unknown),
         path=path,
@@ -401,128 +433,6 @@ def _limits(section: dict, scale: float) -> Limits:
             section.get("rotary_wrap_warn"), 1.0, _DEFAULT_ROTARY_WRAP_WARN
         ),
     )
-
-
-#: The keys that belong to each `[stock].shape`. A key from the wrong list is refused rather than
-#: ignored: `diameter` under a box would look configured and do nothing.
-_BOX_KEYS = ("min", "max")
-_CYLINDER_KEYS = ("diameter", "length", "axis_min")
-_STOCK_SHAPES = ("box", "cylinder")
-
-
-def _stock(section: dict, scale: float, *, present: bool) -> StockEnvelope | None:
-    """Build `[stock]`, refusing anything half-specified or belonging to the other shape.
-
-    Every key of the chosen shape is mandatory, and none is completed from the others. Defaulting an
-    absent box bound to ±infinity would declare the whole machine envelope to be stock; defaulting it
-    to zero would declare a solid nothing can intersect. Both leave the user believing they had
-    configured a check that is in fact reporting on a different solid, so a partial section raises.
-
-    ``shape`` may be omitted and is then **inferred from the keys present**, so a `[stock]` written
-    before cylinders existed still means what it did. Stating it explicitly is checked against the keys
-    rather than trusted, because the two disagreeing is how a cylinder gets read as a box.
-
-    ``present`` distinguishes an absent section from an empty one, which `_section` cannot: no
-    `[stock]` at all means "no stock declared" and disables the check, while an empty `[stock]` header
-    is the same trap as a half-specified one — written deliberately, and silently doing nothing.
-    """
-    if not present:
-        return None
-    shape = _stock_shape(section)
-    if shape == "cylinder":
-        _refuse_foreign_keys(section, _BOX_KEYS, shape)
-        return _stock_cylinder(_required(section, _CYLINDER_KEYS, shape), scale)
-    _refuse_foreign_keys(section, _CYLINDER_KEYS, shape)
-    return _stock_box(_required(section, _BOX_KEYS, shape), scale)
-
-
-def _stock_shape(section: dict) -> str:
-    declared = section.get("shape")
-    if declared is None:
-        return "cylinder" if any(key in section for key in _CYLINDER_KEYS) else "box"
-    shape = str(declared).lower()
-    if shape not in _STOCK_SHAPES:
-        raise ProfileError(
-            f"[stock].shape must be one of {', '.join(_STOCK_SHAPES)}, got {shape!r}"
-        )
-    return shape
-
-
-def _refuse_foreign_keys(section: dict, foreign: tuple[str, ...], shape: str) -> None:
-    present = [key for key in foreign if key in section]
-    if present:
-        raise ProfileError(
-            f"[stock] has {', '.join(present)}, which {shape} stock does not use. A key from the "
-            f"other shape looks configured and does nothing"
-        )
-
-
-def _required(section: dict, keys: tuple[str, ...], shape: str) -> dict:
-    missing = [key for key in keys if key not in section]
-    if missing:
-        raise ProfileError(
-            f"[stock] with shape '{shape}' needs {', '.join(keys)}; {', '.join(missing)} "
-            f"{'is' if len(missing) == 1 else 'are'} absent. Completing one by a guess would make the "
-            f"check report on a different solid"
-        )
-    return section
-
-
-def _stock_box(section: dict, scale: float) -> StockBox:
-    bounds = {}
-    for key in _BOX_KEYS:
-        value = section[key]
-        if not isinstance(value, list) or len(value) != 3:
-            raise ProfileError(f"[stock].{key} must be a list of 3 numbers [x, y, z]")
-        bounds[key] = tuple(_number(component) * scale for component in value)
-    for axis, name in enumerate("xyz"):
-        if bounds["min"][axis] > bounds["max"][axis]:
-            raise ProfileError(
-                f"[stock] min {name} {bounds['min'][axis]} exceeds max {bounds['max'][axis]}"
-            )
-    return StockBox(min=bounds["min"], max=bounds["max"])
-
-
-def _stock_cylinder(section: dict, scale: float) -> StockCylinder:
-    """All three keys are lengths along or across the rotary axis, so all three scale.
-
-    A zero or negative diameter or length is refused rather than clamped: it describes no solid, and a
-    check against nothing would pass every program while looking configured.
-    """
-    values = {key: _number(section[key]) * scale for key in _CYLINDER_KEYS}
-    for key in ("diameter", "length"):
-        if values[key] <= 0.0:
-            raise ProfileError(f"[stock].{key} must be greater than zero, got {values[key]:g}")
-    return StockCylinder(
-        diameter=values["diameter"], length=values["length"], axis_min=values["axis_min"]
-    )
-
-
-def _tool(section: dict, scale: float, *, present: bool) -> Tool | None:
-    """Build `[tool]`, refusing a section that cannot describe a cutter.
-
-    ``present`` distinguishes an absent section from an empty one for the same reason `[stock]` does:
-    no `[tool]` at all means "no cutter declared" and disables the solid view, while an empty `[tool]`
-    header was written deliberately and would silently do nothing.
-
-    A zero or negative diameter is refused rather than clamped. It describes no cutter, and carving with
-    it would leave the stock untouched — a solid that looks like an uncut blank, which reads as "the
-    program removes no material" rather than as "the profile is wrong".
-    """
-    if not present:
-        return None
-    if "diameter" not in section:
-        raise ProfileError(
-            "[tool] needs diameter. There is no tool table to fall back on, and a guessed cutter "
-            "would carve a confident picture of the wrong part"
-        )
-    diameter = _number(section["diameter"]) * scale
-    if diameter <= 0.0:
-        raise ProfileError(f"[tool].diameter must be greater than zero, got {diameter:g}")
-    shape = str(section.get("shape", "flat")).lower()
-    if shape not in TOOL_SHAPES:
-        raise ProfileError(f"[tool].shape must be one of {', '.join(TOOL_SHAPES)}, got {shape!r}")
-    return Tool(diameter=diameter, shape=shape)
 
 
 def _tolerances(section: dict, scale: float) -> Tolerances:

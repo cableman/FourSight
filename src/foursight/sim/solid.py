@@ -7,7 +7,7 @@ visible to the user. What this model cannot do:
 
 - **Undercuts.** A heightfield stores one number per cell. A T-slot cutter, a dovetail or a boring bar
   reaching under a lip renders as though the material above it were gone too.
-- **More than one cutter.** There is no tool table in v1, so `[tool]` is one cutter for the whole
+- **More than one cutter.** There is no tool table in v1, so the tool is one cutter for the whole
   program and a program that changes tools is carved wrongly wherever the other tool cut. `carve`
   is told which T numbers appeared and says so in `SolidField.notes`.
 - **Untrusted geometry.** A cutter-compensated span is drawn as the programmed centreline, which is not
@@ -46,7 +46,7 @@ tool coarsens the picture instead of hanging the application.
 
 ## The two frames, and why a cylinder gets its own
 
-`[stock]` has two shapes for a reason that carries straight over here: **a cylinder concentric with the
+The stock has two shapes for a reason that carries straight over here: **a cylinder concentric with the
 rotary axis is rotation-invariant and a box is not.**
 
 - A **box** is carved as a top-down Z map in machine coordinates, and is refused outright once the
@@ -186,13 +186,13 @@ def carve(
     tool = profile.tool
     if tool is None:
         raise SolidError(
-            "no [tool] in the machine profile: the solid view needs a cutter diameter, and there is no "
+            "no cutter is set for this program: the solid view needs a cutter diameter, and there is no "
             "tool table to take one from. Carving with a guessed cutter would draw a confident picture "
             "of the wrong part"
         )
     if profile.stock is None:
         raise SolidError(
-            "no [stock] in the machine profile: without a blank there is nothing to remove material "
+            "no stock is set for this program: without a blank there is nothing to remove material "
             "from, and an invented envelope would show a part that was never on the table"
         )
 
@@ -265,7 +265,7 @@ def _carve_box(
     """
     if profile.kinematics.rotary_mount == "table" and _moves_rotary(store):
         raise SolidError(
-            "a box [stock] cannot be carved once the program moves A on a table mount: the blank turns "
+            "a box of stock cannot be carved once the program moves A on a table mount: the blank turns "
             "with the part, so a box fixed in machine coordinates no longer says where the material is. "
             "Describe the blank as a cylinder on the rotary axis, which is unchanged by any rotation"
         )

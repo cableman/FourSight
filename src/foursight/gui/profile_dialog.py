@@ -257,9 +257,7 @@ class ProfileDialog(QDialog):
             self._fail("the form has no field for " + ", ".join(missing))
         return placed > 0
 
-    def _row(self, section: str, key: str | None) -> _Row | None:
-        if key is None:
-            return None
+    def _row(self, section: str, key: str) -> _Row | None:
         for group in self._groups:
             if group.group.section == section:
                 return group.rows.get(key)
@@ -342,17 +340,8 @@ class _GroupEditor:
         self.group = group
         self.rows: dict[str, _Row] = {}
         self.changed = _Signalish()
-        self._active = document.has_section(group.section)
-        # The document a toggle reads from when it needs to reveal a commented-out block. Kept current
-        # by `reload`, and set here so switching a section on before any Apply works too.
-        self._scratch = document
 
         self.box = QGroupBox(group.title)
-        if group.toggle:
-            # A section switched on and off as a unit, because its keys are mandatory together.
-            self.box.setCheckable(True)
-            self.box.setChecked(self._active)
-            self.box.toggled.connect(self._on_toggled)
         grid = QGridLayout(self.box)
         grid.setColumnStretch(2, 1)
 
@@ -372,73 +361,22 @@ class _GroupEditor:
             self.rows[field.key] = row
             row_index += 1 + (1 if field.help else 0)
 
-        if group.toggle:
-            # A section that starts switched off starts with its rows greyed out, not merely unchecked.
-            for row in self.rows.values():
-                row.set_enabled(self._active)
-
     # `changed` is a tiny callable-list rather than a Qt signal because `_GroupEditor` is deliberately
     # not a QObject: it owns widgets but is not one, which keeps the form's logic out of the widget
     # tree and testable without a parent.
     def _emit_changed(self) -> None:
         self.changed.emit()
 
-    def _on_toggled(self, checked: bool) -> None:
-        """Switching a toggled section on reveals what its commented-out block already said.
-
-        The shipped profile carries `[stock]` commented out *with working example values*, and those
-        read as absent — so ticking the box would otherwise present two empty corner rows and a
-        "required" error. Applying the activation to a scratch document brings the numbers back, which
-        is the comment-preserving design paying off rather than a special case.
-        """
-        for row in self.rows.values():
-            row.set_enabled(checked)
-        if not checked:
-            return
-        try:
-            revealed = self._scratch.apply([Edit(self.group.section, None, True)])
-        except ProfileError:  # pragma: no cover - reactivating cannot produce invalid TOML
-            return
-        for key, row in self.rows.items():
-            # Every key the revealed block states, not only the empty rows: the block may set a
-            # discriminator such as `shape` whose widget already holds a default, and leaving that at
-            # "box" while filling a cylinder's dimensions describes neither solid.
-            stated = revealed.value(self.group.section, key)
-            if stated is not None:
-                row.show_value(stated)
-        self._emit_changed()
-
     def reload(self, document: ProfileDocument) -> None:
-        self._scratch = document
-        self._active = document.has_section(self.group.section)
-        if self.group.toggle:
-            self.box.blockSignals(True)
-            self.box.setChecked(self._active)
-            self.box.blockSignals(False)
         for row in self.rows.values():
             row.reload(document)
-            if self.group.toggle:
-                row.set_enabled(self._active)
 
     def update_gating(self, lookup) -> None:
         for row in self.rows.values():
             row.update_gating(lookup)
 
     def edits(self) -> list[Edit]:
-        section = self.group.section
-        if not self.group.toggle:
-            return [edit for row in self.rows.values() if (edit := row.edit()) is not None]
-
-        checked = self.box.isChecked()
-        if not checked:
-            return [Edit(section, None, UNSET)] if self._active else []
-        if self._active:
-            return [edit for row in self.rows.values() if (edit := row.edit()) is not None]
-        # Switching the section on: activate the block, then state every key that applies explicitly,
-        # rather than relying on whatever the commented-out text happened to say. Rows belonging to the
-        # shape *not* chosen contribute nothing, or the section would carry both shapes' keys.
-        forced = (row.forced_edit() for row in self.rows.values())
-        return [Edit(section, None, True), *(edit for edit in forced if edit is not None)]
+        return [edit for row in self.rows.values() if (edit := row.edit()) is not None]
 
 
 class _Signalish:
@@ -462,7 +400,6 @@ class _Row:
         self.field = field
         self.changed = lambda: None
         self._gated = True
-        self._section_enabled = True
 
         self.check: QCheckBox | None = QCheckBox() if field.optional else None
         self.label = QLabel(field.label)
@@ -542,9 +479,8 @@ class _Row:
         """This row's `Edit`, or None when nothing changed. Raises `FieldError` on a bad value."""
         if not self._gated:
             # A field the loader would refuse under the current settings is **removed**, not left
-            # alone. Leaving it is how switching Stock from box to cylinder produced a section with
-            # both shapes' keys, and switching the dialect to LinuxCNC left an `arc_centre` behind
-            # that the loader refuses outright — in both cases an Apply that fails for a reason the
+            # alone. Leaving it is how switching the dialect to LinuxCNC left an `arc_centre` behind
+            # that the loader refuses outright — an Apply that fails for a reason the
             # user did not touch.
             return self._unset_if_present()
         if not self.is_set():
@@ -553,14 +489,6 @@ class _Row:
         if self._original is not None and _same(value, self._original):
             return None
         return Edit(self.field.section, self.field.key, value)
-
-    def forced_edit(self) -> Edit | None:
-        """This row's `Edit`, stated even when unchanged. None when the row does not apply at all."""
-        if not self._gated:
-            return self._unset_if_present()
-        if not self.is_set():
-            return self._unset_if_present()
-        return Edit(self.field.section, self.field.key, _read(self.editors, self.field))
 
     def _unset_if_present(self) -> Edit | None:
         if self._original is None:
@@ -576,10 +504,6 @@ class _Row:
         self._apply_enabled()
         self.changed()
 
-    def set_enabled(self, enabled: bool) -> None:
-        self._section_enabled = enabled
-        self._apply_enabled()
-
     def update_gating(self, lookup) -> None:
         """Grey out a field whose `requires` is not met, so it cannot be set and then refused."""
         requires = self.field.requires
@@ -590,7 +514,7 @@ class _Row:
         self._apply_enabled()
 
     def _apply_enabled(self) -> None:
-        available = self._gated and self._section_enabled
+        available = self._gated
         if self.check is not None:
             self.check.setEnabled(available)
         self.label.setEnabled(available)

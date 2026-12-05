@@ -119,12 +119,12 @@ a suppressed span — rather than starting somewhere the user did not click.
 
 ### The solid view
 
-`View → Solid view` (Ctrl+D) carves the `[stock]` blank with the `[tool]` cutter and shades the result, so the
+`View → Solid view` (Ctrl+D) carves the stock blank with the cutter and shades the result, so the
 question "what does this program leave behind" gets an answer without a material-removal simulator.
 
 ![A wrapped helical groove, carved into the blank](docs/images/solid-view.png)
 
-It is a **display** heightfield and nothing in `verify/` reads it or `[tool]`. That narrowing is deliberate
+It is a **display** heightfield and nothing in `verify/` reads it or the cutter. That narrowing is deliberate
 rather than temporary: every rule judges the programmed centreline, and giving the cutter a width would
 silently change what several of them mean. The model also states its own limits, on the picture rather than in
 a document nobody has open — it **cannot represent an undercut** (one height per cell), it carves with **one
@@ -168,7 +168,7 @@ diff does not show**.
 ## Machine profiles
 
 A TOML file describes the machine: travel limits and rapid rates per axis, tolerances, rotary mount and
-centreline, work offsets, safety minima, the stock blank and the cutter. Values may be written in inch
+centreline, work offsets, safety minima and the cutter. Values may be written in inch
 (`[machine].units = "inch"`) and are converted on load, so a profile's numbers are in whatever unit the
 machine's documentation uses. The rule throughout is that **absence means unknown, never a fabricated
 value**: a limit that is not configured disables its check rather than defaulting to something plausible,
@@ -212,7 +212,7 @@ validates. What it will not do matters as much:
 
 - Soft limits arrive **unticked** when Mach3 is not enforcing them, because numbers nothing has had to
   be true are not a travel limit.
-- `[kinematics]`, `[stock]`, `[tool]`, `[offsets]`, `[safety]` and `[tolerance]` are **not in the file**
+- `[kinematics]`, `[offsets]`, `[safety]` and `[tolerance]` are **not in the file**
   and are never guessed. They come back as a list explaining what was left alone and why — a guessed
   rotary axis draws a confidently wrong toolpath, which is the one thing this tool refuses to do.
 - `[machine].units` is never written. Lengths are converted into the units your profile already
@@ -221,44 +221,48 @@ validates. What it will not do matters as much:
 ### Stock, and rapids that would hit it
 
 Two optional settings answer the commonest complaint about a previewer — *it doesn't tell me the machine is
-going to hit the stock*.
+going to hit the stock*. The first is in the profile:
 
 ```toml
 [limits]
 max_plunge_feed = 300.0     # mm/min; a straight-down G1 faster than this is reported
-
-[stock]                     # a box, in MACHINE coordinates — for prismatic work
-min = [0.0, 0.0, -20.0]
-max = [100.0, 80.0, 0.0]
 ```
 
-For 4-axis work, describe the blank as a **cylinder** instead:
+The second is the **stock**, and it is **not in the profile**. The blank changes from job to job on the
+same machine, so FourSight sets it for each run:
 
-```toml
-[stock]
-shape = "cylinder"
-diameter = 50.0
-length = 200.0
-axis_min = 0.0              # machine coordinate of the end nearer the axis minimum
+- **From the program header.** The Vectric wrapped-rotary post writes `( Diameter = 42.800 mm)`.
+  FourSight makes a cylinder of that diameter on the rotary axis. The header does not give the length,
+  so the cylinder covers all motion of the program along that axis. The status bar shows the stock.
+- **From a question.** When a file opens and its header has no diameter, the window asks for the stock.
+  Cancel means no stock: the check and the solid view are then off.
+- **From `File → Stock and tool…`** (Ctrl+K), at any time. A reload of the same file keeps your change.
+- **From the command line**, which also reads the header when you give no flag:
+
+```bash
+foursight check part.nc --stock-cylinder 50 200 0        # diameter, length, start along the rotary axis
+foursight check part.nc --stock-box 0 0 -20 100 80 0     # minimum corner, maximum corner
 ```
 
-Its axis is not stated here — it is `[kinematics].rotary_axis` through `centerline_offset`. That is the
+The numbers are in machine coordinates and in the profile's units. A **box** is for prismatic work. For
+4-axis work use a **cylinder**.
+
+**Z zero on the surface.** If you zero Z on the top of a round blank, the rotary axis is one radius below
+Z0, so its position changes with the blank. Tick *Z zero is on the surface of the blank* in the dialog,
+or give `--z-zero-on-surface` to `foursight check`. FourSight then puts the axis at minus the radius for
+this run, in place of the Z of the profile's `centerline_offset`. A stock from a program header takes
+your last answer of the session. The choice assumes a work offset with zero Z.
+
+The axis of the cylinder is not stated — it is `[kinematics].rotary_axis` through `centerline_offset`. That is the
 point rather than a shortcut: a cylinder concentric with the rotary axis is unchanged by any A rotation,
 so the check stays exact at every angle. A **box** cannot manage that, because it stops describing stock
 that turns with the part, so a program that moves A gets one diagnostic saying the envelope cannot be
 judged instead of per-rapid findings. An off-axis cylinder would have the same problem, which is why it
 cannot be expressed.
 
-Both are unset by default, because neither has an honest generic value: a sane plunge rate belongs to the
-tool and the material, and no shipped profile knows what is clamped to your table today. `[stock]` also
-feeds the solid view, together with `[tool]` — which is the cutter the carve uses and nothing else, read by
-no verifier rule:
-
-```toml
-[tool]
-diameter = 6.0
-shape = "flat"    # "flat" | "ball" — only the cutter's bottom matters to a heightfield
-```
+`max_plunge_feed` is unset by default, because a sane plunge rate belongs to the tool and the material.
+The stock also feeds the solid view, together with the **cutter**. The cutter is not in the profile
+either: set its diameter and its end, flat or ball, in the same dialog. No verifier rule reads it.
 
 There is **no tool table**: one cutter carves the whole program, so a program that changes tools is carved
 wrongly wherever the other tool cut, and the legend says so. Unset, the solid view is unavailable and
@@ -268,7 +272,7 @@ What they catch and what they do not is worth being precise about:
 
 - **Plunging** is reported only for blocks that move **Z alone**. A ramp or a helical entry at the
   contouring feed is correct practice, not a defect, so neither is reported however fast it is.
-- **`[stock]` is an envelope, not a material-removal model.** It knows where the solid started, never
+- **The stock is an envelope, not a material-removal model.** It knows where the solid started, never
   what is left of it — so a rapid repositioning at depth inside a pocket an earlier pass already cleared
   is reported too. That is why the finding is a **warning**: it is worth a look, not a claim that the
   program is broken. A cutting move through uncut material is not caught at all; that needs the removal
@@ -279,7 +283,7 @@ What they catch and what they do not is worth being precise about:
   from below the centreline is flagged, because that one goes through the material.
 - When the **part rotates** and the blank is a **box**, a solid fixed in machine coordinates no longer
   describes where the stock is. FourSight says so in one diagnostic and checks nothing further, rather
-  than reporting collisions it cannot stand behind. Declare a **cylinder** and the check holds.
+  than reporting collisions it cannot stand behind. Set a **cylinder** and the check holds.
 
 ### Dialect
 
@@ -391,7 +395,7 @@ mirrored wrap.
 
 ## Status
 
-M0–M17 complete. **`OPEN.md` lists everything still owed** — one gate, one defect and two owed items,
+M0–M19 complete. **`OPEN.md` lists everything still owed** — one gate, one defect and two owed items,
 each with its evidence and what closing it takes. The gaps that are deliberate design decisions rather
 than debt, all reasoned out in `PLAN.md`:
 
@@ -399,7 +403,7 @@ than debt, all reasoned out in `PLAN.md`:
   is shifted; the program is drawn and flagged `unsupported`, because refusing every program that uses G43
   would make the previewer useless. The solid view inherits it: one cutter carves the whole program, and the
   legend says so.
-- **No material-removal model in the verifier.** `[stock]` is an envelope and the solid view is a display
+- **No material-removal model in the verifier.** The stock is an envelope and the solid view is a display
   heightfield; neither tells a rule what is left of the blank, so a cutting move through uncut material is
   not reported. Rotary step sizing likewise uses the path's own radius as a proxy for the part's.
 - **No cutter-compensation geometry.** The programmed centreline is drawn and marked unverified, and it is

@@ -382,7 +382,7 @@ class RotaryTravelExceeded(Rule):
 
 @register_rule
 class RapidIntoStock(Rule):
-    """A rapid whose straight-line path passes through the `[stock]` envelope.
+    """A rapid whose straight-line path passes through the stock envelope.
 
     The narrow half of "the machine hits the stock" (PLAN.md § Stock and plunge checks): a box says
     where the solid *started*, never what is left of it, and that is enough to catch the traverse
@@ -409,7 +409,7 @@ class RapidIntoStock(Rule):
     """
 
     rule_id = "geometry.rapid-into-stock"
-    description = "Rapid whose path passes through the [stock] envelope"
+    description = "Rapid whose path passes through the stock envelope"
     severity = Severity.WARNING
 
     def check(self, program: Program) -> Iterable[Diagnostic]:
@@ -672,7 +672,7 @@ def _box_cannot_turn(rule_id: str, rotating: Command) -> Diagnostic:
         message=(
             "stock envelope not checked: this program moves A and kinematics.rotary_mount is "
             '"table", so the stock turns with the part and a box fixed in machine coordinates no '
-            'longer describes where it is. Declare the blank as shape = "cylinder" and the check '
+            "longer describes where it is. Set the stock to a cylinder on the rotary axis and the check "
             "holds at every angle"
         ),
     )
@@ -804,7 +804,7 @@ def _cylinder_breach(
 ) -> tuple[np.ndarray, np.ndarray, str]:
     """A round blank on the rotary axis, so the test is a line against a capped cylinder.
 
-    The axis comes from `[kinematics]` rather than from `[stock]`, which is what makes this exact under
+    The axis comes from `[kinematics]` rather than from the stock, which is what makes this exact under
     rotation: a cylinder concentric with the rotary axis is unchanged by any A, so there is no angle at
     which the answer differs.
     """

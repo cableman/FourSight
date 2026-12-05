@@ -120,59 +120,6 @@ min_clearance_z = 5.0 # rapids below this → warning
 require_spindle_before_cut = true
 retract_before_toolchange = true
 
-# Where the stock sits, so a rapid that would pass through it can be reported. Stated in MACHINE
-# coordinates — the same frame as [axes] and [offsets] above, because that is the frame verification
-# runs in. With g54 = [0, 0, 0, 0] the two coincide.
-#
-# Left unset here because a shipped profile cannot know what is clamped to the table today. Every key
-# of the shape is required together: the profile refuses to load with only some of them, rather than
-# completing one by a guess and then reporting on a solid that is not the one you have.
-#
-# This is not a material-removal model, so a rapid through material an earlier pass already cleared is
-# reported too — that is why the finding is a warning.
-#
-# There are two shapes, and `shape` may be omitted because it is inferred from the keys present.
-#
-#   shape = "box"       needs  min  and  max            — prismatic work
-#   shape = "cylinder"  needs  diameter, length, axis_min  — a blank on the rotary axis
-#
-# For 4-axis work use the CYLINDER. Its axis is deliberately NOT stated here: it is
-# [kinematics].rotary_axis through [kinematics].centerline_offset above. A cylinder concentric with the
-# rotary axis maps onto itself under any A rotation, so the check stays exact at every angle — whereas a
-# fixed BOX stops describing stock that turns with the part, and a program that moves A then gets one
-# diagnostic saying the envelope cannot be judged instead of per-rapid findings. An off-axis cylinder
-# would have the same problem, which is why it cannot be expressed. `axis_min` is the machine coordinate
-# of the end of the blank nearer the rotary axis's minimum.
-#
-# Every key of the chosen shape is required, and a key from the other shape is refused rather than
-# ignored — one that looks configured and does nothing is the worst of the three outcomes.
-#
-# The box example below is switchable as it stands; for a cylinder, replace its two corner lines.
-#
-# [tool] is the cutter the SOLID VIEW carves the blank with, and nothing else. No verifier reads it:
-# every rule judges the programmed centreline, and giving the cutter a width would quietly change what
-# several of them mean — a travel limit measured against a tool edge rather than the spindle centre is a
-# different check, not a better one.
-#
-# Left unset for the same reason [stock] is: a shipped profile cannot know what is in the spindle. Unset
-# means the solid view is unavailable and says why, rather than carving with a guessed 6 mm end mill and
-# producing a shaded, authoritative-looking part of entirely the wrong shape.
-#
-# THERE IS NO TOOL TABLE. It is one cutter for the whole program — T words are numbers that nothing
-# resolves to geometry — so a program that changes tools is carved wrongly wherever the other tool cut.
-# The solid view reports that rather than hiding it.
-#
-# Only the cutter's bottom matters to a heightfield. A "flat" tool reaches its tip depth everywhere
-# inside the radius; a "ball" tool reaches radius - sqrt(radius^2 - d^2) above the tip, d from the axis.
-#
-# BOTH SWITCHABLE BLOCKS BELOW ARE DELIBERATELY BARE, and every word explaining them is up here. The GUI
-# profile editor switches a whole section on by uncommenting its header and every `key = value` line
-# under it, and "under it" runs to the next section header — so a prose line shaped like an assignment,
-# sitting between a header and the next one, would be uncommented into a file that is not valid TOML.
-# Keep explanations above this point.
-# [stock]
-# min = [0.0, 0.0, -20.0]
-# max = [100.0, 80.0, 0.0]
-# [tool]
-# diameter = 6.0
-# shape = "flat"
+# The stock and the cutter are not in this file. Both change from job to job on one machine. The
+# application takes the stock from the program header or asks for it when a file opens, and File >
+# Stock and tool changes both. The command line takes the stock from --stock-cylinder or --stock-box.

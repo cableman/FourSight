@@ -203,7 +203,7 @@ def test_a_100k_line_file_loads_without_highlighting_all_of_it(editor) -> None:
     assert elapsed < 10.0, f"loading 100k lines into the editor took {elapsed:.1f}s"
 
 
-def test_loading_a_program_shows_the_parsed_text(qt_app) -> None:
+def test_loading_a_program_shows_the_parsed_text(qt_app, monkeypatch) -> None:
     """The window must put `loaded.text` in the pane — the decoded text, not a re-read of the file.
 
     A re-read could differ (BOM, encoding fallback) and then the gutter's numbering would disagree with
@@ -213,6 +213,8 @@ def test_loading_a_program_shows_the_parsed_text(qt_app) -> None:
 
     from foursight.gui.main_window import MainWindow
 
+    # The fixture has no stock in its header, and a modal that no test answers blocks the run.
+    monkeypatch.setattr(MainWindow, "_ask_stock", lambda self: (False, None, None))
     window = MainWindow(load_profile(DEFAULT_PROFILE_PATH))
     window.open_file(FIXTURES / "baseline_4axis.nc")
     deadline = QDeadlineTimer(30_000)

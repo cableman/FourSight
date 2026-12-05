@@ -26,7 +26,7 @@ The dialect is **selectable** — `[dialect].name` in the machine profile, or `-
   model. The cheap half catches the crash that actually happens — a rapid traversing the part at
   cutting depth.
   **Amended in M12:** a *display-only* heightfield carve now exists, so the viewport can show the end
-  result — see § Solid view. It changes nothing above. No verifier reads `[tool]` or the carved field,
+  result — see § Solid view. It changes nothing above. No verifier reads the cutter or the carved field,
   `geometry.rapid-into-stock` remains a warning for exactly the reasons it always was, and the carve
   cannot represent an undercut, more than one cutter, or a span we did not interpret. It is a picture
   with its own limits stated on it, not a model anything is checked against.
@@ -468,12 +468,8 @@ min_clearance_z = 5.0       # rapids below this → warning
 require_spindle_before_cut = true
 retract_before_toolchange = true
 
-# Where the stock sits, as an axis-aligned box in MACHINE coordinates — the same frame as [axes] and
-# [offsets], because that is the frame verification runs in. Absent by default: a shipped profile
-# cannot know what is clamped to the table today. Both bounds are required together.
-# [stock]
-# min = [0.0, 0.0, -20.0]
-# max = [100.0, 80.0, 0.0]
+# The stock is not in the profile: the blank changes from job to job on one machine.
+# See § Stock is set for each run (M18).
 
 [dialect]
 name = "linuxcnc"           # "linuxcnc" | "mach3"
@@ -507,11 +503,10 @@ real defaults, because tessellation cannot proceed without a number.
   maximum radius from the centerline.
 - **Head mount without `pivot_to_tip` is refused at load time.** The tip translates as the head
   swings, so its path is unknowable without that distance; refusing beats rendering a wrong path.
-- **`[stock]` is machine coordinates, and both bounds are mandatory together.** A half-specified box
-  is refused rather than completed: defaulting the absent bound to ±infinity would silently declare
-  the whole machine envelope to be stock, and defaulting it to zero would declare a degenerate box
-  that nothing can ever intersect. Either way the user would believe they had configured a check that
-  was in fact reporting on a different solid. `min > max` on any component is likewise refused.
+- **The stock is not a profile section (M18).** A `[stock]` table in an old profile is reported as an
+  unrecognized key and is not read. `StockBox` and `StockCylinder` refuse values that describe no
+  solid: `min > max` on a component, or a diameter or a length that is not above zero. A check against
+  no solid passes every program while it looks configured.
 - **Unknown keys are reported, not raised** (`MachineProfile.unknown_keys`), so a profile written
   for a newer version still loads — but the CLI **must** surface them, because `max_fed = 3000` is a
   typo that would otherwise silently disable the feed check.
@@ -538,16 +533,14 @@ The form edits **text**, not a `MachineProfile`, and every decision below follow
   engine's rule applied to the profile: never rewrite a file wholesale when a targeted edit will do.
 - **Switching a field off comments its line out rather than deleting it.** That line is the only place
   the file says what the field means and what a plausible value looks like, and a user who switches
-  `max_plunge_feed` off should find their number still there when they switch it back on. It also gives
-  the toggle a free feature: ticking `[stock]` **reveals the values its commented-out block already
-  held**, so the shipped profile's example becomes the starting point instead of two empty rows.
+  `max_plunge_feed` off should find their number still there when they switch it back on.
 - **An optional field has a "set" checkbox, and clearing it writes nothing.** Absence means unknown and
   disables a check (§ Loading rules), so `max_feed = 0` and no `max_feed` are different machines. A form
   with no way to express that difference would quietly turn every unset limit into a zero one.
-- **A section whose keys are mandatory together toggles as a unit.** `[stock]` switched off key-by-key
-  would leave a present-but-empty table, which the loader refuses — so the toggle takes the header with
-  it. `Group.toggle` marks this, and a test asserts no *required* field with no default lives outside a
-  toggled group.
+- **No section is switched on and off as a unit any more (M19).** `[stock]` and `[tool]` were the two
+  sections whose keys were mandatory together, and both left the profile. `Group.toggle` and the
+  whole-section `Edit` went with them. A test asserts that every *required* field has a loader default,
+  so the form cannot produce a section that the loader refuses.
 - **The form is generated from `machine/profile_schema.py`.** A new profile key is a new row in that
   table, not new widget code, and a test asserts the schema and the loader's key tables describe the
   same set. Drift matters more than it sounds here: a *missing* field in a settings dialog is
@@ -604,7 +597,7 @@ revertable, and applied by the same button as a hand edit.
 
 **`[machine].units` is never written, and every imported length is converted into the units the document
 already declares.** Setting `units = "inch"` on an mm profile silently reinterprets every key the import
-did *not* touch — `max_feed`, the tolerances, `[stock]`, `[offsets]` — by 25.4×, with no diff to look at,
+did *not* touch — `max_feed`, the tolerances, `[offsets]` — by 25.4×, with no diff to look at,
 because none of those lines change. The M8 round-trip trap, one level up.
 
 **The units are settled by Mach3's own documentation, not by inference from these two files.** Both
@@ -703,8 +696,6 @@ here is guessed**, and `[kinematics]` is the one that matters most: a wrong `rot
 | `[kinematics].rotary_axis` | nothing states which linear axis A turns about. `<AParallel>` and `<AtoX/Y/Z>` are **toolpath-display** settings, and `profiles/rotary.toml` is the standing counter-example: its A wraps about **Y**, from the post's header, while `<AParallel>1` sits in the same XML | unchanged |
 | `[kinematics].centerline_offset` | the same — where the axis *is* comes from how the job is fixtured and zeroed, and changes between setups on one machine | unchanged |
 | `[kinematics].pivot_to_tip` | head-mount geometry; absent from the file, and the loader already refuses a head mount without it | unchanged |
-| `[stock]` | today's blank. `<StockSize>`, `<RadiusA>` and `<MinPerPass>` are display and feedrate settings, not an envelope | unchanged |
-| `[tool]` | the tool table is `toolz.dat`, not this file, and FourSight carves with one cutter anyway | unchanged |
 | `[offsets]` | G54–G59 live in Mach3's fixture `.dat`. Importing zeros would turn *"assumes zero offset"* warnings into hard errors | unchanged |
 | `[safety]` | `min_clearance_z` is a job decision; `<m_SafeZ>` is Mach3's own SafeZ *move* height, which is not the same threshold and is not a check | unchanged |
 | `[tolerance]` | chord tolerances are FourSight's tessellation, not a machine setting. `<CVDegrees>`/`<LookAhead>` are the control's blending, which nothing here reads | the shipped defaults |
@@ -1005,9 +996,9 @@ is exactly why both are affordable now.
   legitimately exceed any figure a profile would name. The rule reports a suspicion, and suspicion is
   what the warning tier is for.
 
-**`geometry.rapid-into-stock`** — a G0 whose straight-line path passes through the `[stock]` solid.
+**`geometry.rapid-into-stock`** — a G0 whose straight-line path passes through the stock solid.
 
-`[stock]` has **two shapes**, and the second is not a convenience — it is what makes the rule work at
+The stock has **two shapes**, and the second is not a convenience — it is what makes the rule work at
 all for 4-axis work:
 
 - **`box`** — `min`/`max`, an axis-aligned box. Prismatic work.
@@ -1020,15 +1011,12 @@ cylinder centred on the rotary axis maps onto *itself* under every A rotation, s
 is exact at every angle and simply runs — which is precisely the case that most needed checking, since a
 wrapped rotary program is where a traverse at depth is hardest to see by eye.
 
-It follows that **the cylinder's axis cannot be stated in `[stock]`**. It is `[kinematics].rotary_axis`
+It follows that **the cylinder's axis cannot be stated with the stock**. It is `[kinematics].rotary_axis`
 through `[kinematics].centerline_offset`, because an off-axis cylinder would lose the invariance and its
 check would be silently wrong the moment the part turned. Offering the option would be offering a
 misconfiguration. `axis_min` is the machine coordinate of the end nearer that axis's minimum.
 
-`shape` may be omitted and is inferred from the keys present, so a `[stock]` written before cylinders
-existed still means a box. Stated explicitly it is *checked* against the keys rather than trusted — the
-two disagreeing is how a cylinder gets read as a box. A key belonging to the other shape is refused
-rather than ignored: one that looks configured and does nothing is the worst of the three outcomes.
+The stock comes from the run and not from the profile: § Stock is set for each run (M18).
 
 - **A warning, deliberately, even though a real hit would break the machine.** The `error` tier
   belongs to claims we can stand behind, and this one has a known false positive: a rapid *inside*
@@ -1079,6 +1067,59 @@ rather than ignored: one that looks configured and does nothing is the worst of 
   configured those coordinates rest on an assumed zero, so the message carries the same
   "assumes zero work offset" caveat the clearance rules use — there is no tier below `warning` to
   downgrade to.
+
+### Stock is set for each run (M18)
+
+From M7 to M17 the stock was a `[stock]` section of the machine profile. That was the wrong place. The
+blank changes from job to job on one machine, and a profile describes the machine. A profile that also
+holds the blank must be edited before each job, or it judges this job against the blank of the last one.
+
+**The stock is resolved at the CLI and GUI boundary, into the effective profile.** This is the dialect
+rule (§ Selecting a dialect) applied to a second value. `MachineProfile.stock` stays, and `verify/` and
+`sim/solid.py` read it as before. No profile file supplies it: the boundary sets it with
+`dataclasses.replace`. The alternative was a second parameter through `Program`, `carve` and the two
+loader threads. That gives two values that can disagree, so it was rejected.
+
+**The sources, in order:**
+
+1. **The user.** `File → Stock and tool…` (Ctrl+K) in the GUI. `--stock-cylinder DIAMETER LENGTH START` or
+   `--stock-box XMIN YMIN ZMIN XMAX YMAX ZMAX` on `foursight check`. The numbers are in machine
+   coordinates and in the profile's units, as the `[stock]` keys were.
+2. **The program header.** The Vectric wrapped-rotary post writes `( Diameter = 42.800 mm)`.
+3. **A question.** The GUI shows the stock dialog when a file opens and no source above gives a stock.
+   No answer means no stock, which switches the check and the solid view off.
+
+**The header gives the diameter only.** It does not give the length of the blank or the position of
+its ends. `sim/stock.py` uses the extent of *all* motion along the rotary axis as the length. No move
+of the program is then outside the two flat ends, so each rapid is judged against the radius alone. A
+blank that is longer in reality changes nothing. A blank that is shorter gives a warning that was not
+necessary. Both errors are on the safe side, and the status bar and the CLI name the stock that was
+used. The unit in the header line is mandatory: a diameter with no unit is not read. A box has no
+header source, because the header gives its size and not its position.
+
+**A different file is a different job.** A file that was not on screen before gets its stock from the
+header or from the question, and the stock of the previous job is dropped. A reload of the same file,
+an applied fix and an applied profile keep the stock. A change of stock runs parse → simulate → verify
+again, which is the path an applied profile takes. Only the verifier and the carve read the stock, so
+a second verification alone is sufficient. The full path was used because it exists, and because it
+also switches a solid view of the old blank off.
+
+**Z zero on the surface, and the cutter (M19).** Two more values follow the job and not the machine.
+
+- **`StockCylinder.z_zero_on_surface`.** An operator who zeroes Z on the top of a round blank has the
+  rotary axis one radius below Z0, so `[kinematics].centerline_offset` follows the diameter.
+  `profiles/rotary.toml` says `[0, 0, -26]`, which is correct for a 52 mm blank and 4.6 mm too low for a
+  42.8 mm one. The stock dialog has a checkbox for it, and `foursight check` has `--z-zero-on-surface`.
+  `sim.stock.apply_stock` is the one place that puts a stock into a profile: with the choice set it
+  replaces the Z of the centreline with minus the radius. It always starts from the kinematics of the
+  profile file, which `MainWindow._file_kinematics` keeps, or a second blank moves an axis that the
+  first blank moved already. The header does not state the choice, so a header stock takes the last
+  answer of the session. **Limits:** the value assumes a work offset with zero Z, the session does not
+  save the answer, and under a rotary axis along Z the choice is cleared because Z is not radial.
+- **The cutter.** `[tool]` left the profile for the reason `[stock]` did. The same dialog sets it, and
+  `MachineProfile.tool` carries it. Only the solid view reads it, so a change runs the carve again and
+  nothing else. The cutter stays when a new file opens: no check reads it, and the dialog shows it.
+  The CLI has no flag for it, because the CLI does not carve.
 
 ### Unsupported motion codes (v1)
 
@@ -1177,6 +1218,10 @@ by CI's `.[dev]`-only job and by a subprocess test.
   still works, but an unsurfaced `max_fed = 3000` silently disables the feed check.
 - A latin-1 decoding fallback is reported too: a mis-decoded comment is cosmetic, but silently
   claiming success on a non-UTF-8 file is not.
+- **`check` takes the stock for the run**, as `--stock-cylinder` or `--stock-box`, because no profile
+  holds it (§ Stock is set for each run). With neither flag, a diameter in the program header is used
+  and a `note:` line on stderr names the stock. `--no-simulate` has no toolpath extent to complete the
+  header with, so it uses a flag or no stock.
 
 ## Automatic Fixes (each produces a reviewable diff)
 
@@ -1315,6 +1360,25 @@ The shape that makes the M7 check work for the 4-axis programs it was written fo
 - Line-versus-capped-cylinder intersection; withdrawal becomes *radially outward*, not upward
 - **Done when:** a wrapped rotary program is checked at every A rather than refused, a retract from
   under the bar is not reported, and a `+Z` move from below the centreline is
+
+### M18 — Stock set for each run
+
+The blank is a property of the job, not of the machine, so it leaves the profile.
+
+- `[stock]` removed from the profile loader, the schema, the editor and the shipped profiles
+- `sim/stock.py`: the diameter from the program header, completed with the extent of the motion
+- `gui/stock_dialog.py`, `File → Stock and tool…`, and the question when a file opens with no header stock
+- `--stock-cylinder` and `--stock-box` on `foursight check`
+- **Done when:** a file from the Vectric wrapped post is checked against its own diameter with no
+  setup, a file with no header value asks, and a reload keeps the stock that the user set
+
+### M19 — Z zero on the surface, and the cutter set for each run
+
+- `StockCylinder.z_zero_on_surface`, `sim.stock.apply_stock`, the checkbox and `--z-zero-on-surface`
+- `[tool]` removed from the profile; the stock dialog sets the cutter
+- The section toggle of the profile editor removed, because no section uses it
+- **Done when:** a 42.8 mm blank under a profile written for 52 mm is checked and carved about its own
+  axis, and a profile with no `[tool]` shows a solid after the dialog gave a cutter
 
 ## Performance Requirements
 
@@ -1714,7 +1778,7 @@ what is left. M12 carves it instead.
 landed is a *display* heightfield, narrowed until it fits the rule that governs everything else here.
 Dexel removal **for verification** — the thing that would let `geometry.rapid-into-stock` become an
 error, and would catch a cutting move crossing material no earlier pass removed — is still out, and
-nothing in `verify/` reads `[tool]`. Every rule judges the programmed centreline; giving the cutter a
+nothing in `verify/` reads the cutter. Every rule judges the programmed centreline; giving the cutter a
 width would silently change what several of them mean, and a travel limit measured against a tool edge
 rather than the spindle centre is a different check, not a better one.
 
@@ -1739,7 +1803,7 @@ the coarser of "part over `TARGET_CELLS`" and "tool radius over `MAX_RADIUS_CELL
 about 450 offsets whatever is configured. A 90 mm face mill on a 100 mm part coarsens the grid instead of
 hanging the application.
 
-**Two frames, for the reason `[stock]` has two shapes.** A box is a top-down Z map in machine
+**Two frames, for the reason the stock has two shapes.** A box is a top-down Z map in machine
 coordinates, and is **refused** once a table-mounted program moves A — a fixed box has stopped saying
 where the material is, exactly as `geometry.rapid-into-stock` already refuses it. A cylinder is a radial
 map over (angle, axial) in **part** coordinates, which is stationary under rotation because a concentric

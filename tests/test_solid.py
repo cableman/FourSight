@@ -167,13 +167,13 @@ def test_one_tool_number_is_not_a_note():
 
 def test_no_tool_is_refused_rather_than_defaulted():
     store = store_from([((20.0, 40.0, -2.0), (80.0, 40.0, -2.0), Kind.FEED)])
-    with pytest.raises(SolidError, match="no \\[tool\\]"):
+    with pytest.raises(SolidError, match="no cutter is set"):
         carve(store, profile_with(tool=None))
 
 
 def test_no_stock_is_refused_rather_than_invented():
     store = store_from([((20.0, 40.0, -2.0), (80.0, 40.0, -2.0), Kind.FEED)])
-    with pytest.raises(SolidError, match="no \\[stock\\]"):
+    with pytest.raises(SolidError, match="no stock is set"):
         carve(store, profile_with(stock=None))
 
 

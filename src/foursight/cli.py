@@ -25,12 +25,17 @@ toward suppressing the whole check.
 import argparse
 import sys
 from collections.abc import Sequence
+from dataclasses import replace
 from pathlib import Path
 
 from foursight.fileio.loader import FileLoadError, LoadedFile, load
 from foursight.machine.profile import (
+    INCH_TO_MM,
     MachineProfile,
     ProfileError,
+    StockBox,
+    StockCylinder,
+    StockEnvelope,
     default_profile_path,
     load_profile,
     with_arc_centre,
@@ -41,6 +46,7 @@ from foursight.parser.model import Command
 from foursight.parser.resolver import ParseResult, parse
 from foursight.sim.segments import SegmentStore
 from foursight.sim.simulator import simulate
+from foursight.sim.stock import apply_stock, describe, stock_from_header
 from foursight.verify.report import Diagnostic, Severity
 from foursight.verify.rules import Program, verify
 
@@ -88,6 +94,36 @@ def build_parser() -> argparse.ArgumentParser:
         help=(
             "check block endpoints only, skipping interpolation. Faster on very large files, but "
             "cannot see an arc that bulges past a travel limit mid-sweep"
+        ),
+    )
+    # The stock is given for each run, because the blank changes from job to job on one machine. The
+    # two shapes exclude each other, and argparse refuses both together with a usage error.
+    stock = check_cmd.add_mutually_exclusive_group()
+    stock.add_argument(
+        "--stock-cylinder",
+        nargs=3,
+        type=float,
+        metavar=("DIAMETER", "LENGTH", "START"),
+        help=(
+            "a round blank on the rotary axis, in the profile's units. START is the machine "
+            "coordinate, along that axis, of the end nearer the axis minimum "
+            "(default: the diameter in the program header, when the header has one)"
+        ),
+    )
+    stock.add_argument(
+        "--stock-box",
+        nargs=6,
+        type=float,
+        metavar=("XMIN", "YMIN", "ZMIN", "XMAX", "YMAX", "ZMAX"),
+        help="a rectangular blank as two corners in machine coordinates, in the profile's units",
+    )
+    check_cmd.add_argument(
+        "--z-zero-on-surface",
+        action="store_true",
+        help=(
+            "Z is zeroed on the top of the round blank, so the rotary axis is one radius below Z0. "
+            "Replaces the Z of the profile's [kinematics].centerline_offset for this run. Needs a "
+            "cylinder stock, from --stock-cylinder or from the program header"
         ),
     )
     check_cmd.set_defaults(handler=run_check)
@@ -165,7 +201,27 @@ def run_check(args: argparse.Namespace) -> int:
     segments = None
     if not args.no_simulate:
         segments = simulate(result.commands, profile).store
-    diagnostics = verify(_program(result, profile, args.block_delete, segments))
+    stock = _stock(args, profile.declared_units)
+    from_header = stock is None and segments is not None
+    if from_header:
+        stock = stock_from_header(loaded.text, segments, profile.kinematics)
+    if args.z_zero_on_surface:
+        if not isinstance(stock, StockCylinder) or profile.kinematics.rotary_axis == "z":
+            # Refused, not ignored: a flag that looks set and does nothing leaves the axis wrong.
+            raise ProfileError(
+                "--z-zero-on-surface needs a cylinder stock and a rotary axis along X or Y, "
+                "because only there is Z the distance from the axis"
+            )
+        stock = replace(stock, z_zero_on_surface=True)
+    if from_header and stock is not None:
+        # Said aloud, because the length is the toolpath's extent and not a value from the file.
+        described = describe(stock, profile.declared_units)
+        _note(f"stock diameter from the program header, length from the toolpath: {described}")
+    effective = apply_stock(profile, stock)
+    if segments is not None and effective.kinematics != profile.kinematics:
+        # The rotary step size is measured from the axis, so a moved axis needs a new path.
+        segments = simulate(result.commands, effective).store
+    diagnostics = verify(_program(result, effective, args.block_delete, segments))
 
     for diagnostic in diagnostics:
         _print_problem(
@@ -177,6 +233,21 @@ def run_check(args: argparse.Namespace) -> int:
         )
     print(_summary(diagnostics))
     return EXIT_ERRORS_FOUND if any(d.is_error for d in diagnostics) else EXIT_OK
+
+
+def _stock(args: argparse.Namespace, units: str) -> StockEnvelope | None:
+    """The blank given on the command line, converted to mm like every other length."""
+    scale = INCH_TO_MM if units == "inch" else 1.0
+    try:
+        if args.stock_cylinder:
+            return StockCylinder(*(value * scale for value in args.stock_cylinder))
+        if args.stock_box:
+            corners = tuple(value * scale for value in args.stock_box)
+            return StockBox(min=corners[:3], max=corners[3:])
+    except ValueError as exc:
+        # The same exit as an unusable profile: the check cannot run on a blank that is no solid.
+        raise ProfileError(str(exc)) from exc
+    return None
 
 
 def _program(
@@ -267,6 +338,10 @@ def _summary(diagnostics: Sequence[Diagnostic]) -> str:
 
 def _warn(message: str) -> None:
     print(f"{PROGRAM_NAME}: warning: {message}", file=sys.stderr)
+
+
+def _note(message: str) -> None:
+    print(f"{PROGRAM_NAME}: note: {message}", file=sys.stderr)
 
 
 def _fail(message: str) -> None:

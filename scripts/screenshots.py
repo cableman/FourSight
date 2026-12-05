@@ -25,10 +25,12 @@ G0 Z25
 M30
 """
 
-# Cut against `profiles/rotary.toml`, which is the only shipped profile carrying both a [stock] blank
-# and a [tool] cutter — the solid view refuses to invent either. Z is radial and measured from the
-# blank's surface there, so Z-9 is a 4.4 mm deep groove in a 42.8 mm bar.
+# Cut against `profiles/rotary.toml`. The blank comes from the `Diameter` line of the header, as it
+# does for a file from the Vectric wrapped post, and the script sets the cutter, because the solid view
+# refuses to invent one. Z is radial and measured from the blank's surface, so Z-9 is a 4.4 mm deep
+# groove in a 42.8 mm bar.
 GROOVE = """(A wrapped helical groove, for the solid view. Cut with profiles/rotary.toml.)
+( Diameter = 42.800 mm)
 G21 G90 G94 G54
 S18000 M3
 G0 Z10
@@ -69,6 +71,8 @@ def main() -> int:
     window = MainWindow(profile)
     window.resize(1500, 900)
     window.show()
+    # The first two programs have no stock in their header, and nobody is here to answer the dialog.
+    window._ask_stock = lambda: (False, None, None)
     window.open_file(REPO / "tests" / "fixtures" / "canned_cycle_span.nc")
     settle(window)
     window.editor.goto_line(9)
@@ -85,8 +89,8 @@ def main() -> int:
     capture(window, "part-coordinates", app)
 
     # 3. The solid view: what the program leaves behind, rather than where the tool went. Needs a
-    # profile with both [stock] and [tool]; switching it on flips `Part coordinates` by itself,
-    # because a cylinder's carve is only stationary in the part's frame.
+    # run with a cutter and a program with a stock; switching it on flips `Part coordinates` by
+    # itself, because a cylinder's carve is only stationary in the part's frame.
     # The profile is swapped through the same path `Apply` in the profile dialog takes, rather than by
     # opening a second window: two GL contexts in one process leave the first window's line items
     # undrawable, so the toolpath over the solid would silently go missing.
@@ -99,6 +103,14 @@ def main() -> int:
     groove = REPO / "build" / "groove-demo.nc"
     groove.write_text(GROOVE, encoding="utf-8")
     window.open_file(groove)
+    settle(window)
+    # The profile's centreline is for a 52 mm blank. This program zeroes Z on a 42.8 mm one.
+    from dataclasses import replace
+
+    from foursight.machine.profile import Tool
+
+    window.set_tool(Tool(diameter=6.0))
+    window.set_stock(replace(window.profile.stock, z_zero_on_surface=True))
     settle(window)
     window.solid_action.setChecked(True)
     carved = QDeadlineTimer(120_000)

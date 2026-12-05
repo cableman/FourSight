@@ -241,16 +241,12 @@ def test_the_sections_the_file_cannot_describe_come_back_as_notes(shipped) -> No
         "[kinematics].rotary_axis",
         "[kinematics].centerline_offset",
         "[kinematics].pivot_to_tip",
-        "[stock]",
-        "[tool]",
         "[offsets]",
         "[safety].min_clearance_z",
         "[tolerance]",
     } <= subjects
     assert not any(
-        target.startswith(
-            ("[kinematics]", "[stock]", "[tool]", "[offsets]", "[safety]", "[tolerance]")
-        )
+        target.startswith(("[kinematics]", "[offsets]", "[safety]", "[tolerance]"))
         for target in targets(imported)
     )
 
@@ -359,8 +355,6 @@ def test_rot360_is_reported_and_never_mapped_onto_wrap(shipped) -> None:
 
 def test_the_rotary_radius_is_reported_and_never_mapped_onto_stock(shipped) -> None:
     """`<RadiusA>` is a feed-compensation radius, and a plausible wrong stock is worse than none."""
-    note = next(
-        note for note in plan(shipped, "rotary").notes if note.subject == "[stock].diameter"
-    )
+    note = next(note for note in plan(shipped, "rotary").notes if note.subject == "stock diameter")
 
     assert "<RadiusA>63." in note.reason

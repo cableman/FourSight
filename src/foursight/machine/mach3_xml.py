@@ -14,7 +14,7 @@ Five decisions, all of them refusals (PLAN.md § Importing a Mach3 profile):
   touch — 25.4x, with no diff to look at.
 - **Rotary values never scale.** `[axes.a]` is degrees end to end, and Mach3 agrees: `<AAngular>1` says
   the axis is angular, so its `Steps`/`Vel` are per degree on any native-units setting.
-- **Nothing is guessed.** `[kinematics]`, `[stock]`, `[tool]`, `[offsets]`, `[safety]` and `[tolerance]`
+- **Nothing is guessed.** `[kinematics]`, `[offsets]`, `[safety]` and `[tolerance]`
   are not in the file, and a guessed `rotary_axis` draws a confidently wrong toolpath. They come back as
   notes saying what was not imported and why, rather than as silence.
 - **`<Rot360>` is not `wrap`.** Mach3's "Rot 360" rolls the *DRO* over; `wrap` claims the axis turns
@@ -488,12 +488,6 @@ _NOT_SUPPLIED: tuple[Note, ...] = (
     ),
     Note("[kinematics].pivot_to_tip", "head-mount geometry, absent from the file."),
     Note(
-        "[stock]",
-        "today's blank, not a machine setting. <StockSize>, <RadiusA> and <MinPerPass> are display "
-        "and feedrate values, not an envelope.",
-    ),
-    Note("[tool]", "Mach3's tool table is toolz.dat, not this file."),
-    Note(
         "[offsets]",
         "G54-G59 live in Mach3's fixture .dat. Importing zeros would turn 'assumes zero offset' "
         "warnings into hard errors.",
@@ -539,7 +533,7 @@ def _conditional_notes(mach3: Mach3Profile) -> list[Note]:
     if radius:
         notes.append(
             Note(
-                "[stock].diameter",
+                "stock diameter",
                 f"<RadiusA>{mach3.text('RadiusA')} is the Rotational Diameter family, used when "
                 "making blended feedrate calculations (Mach3Mill 1.84 § 6.2.12). It is not the stock "
                 "radius, and importing it as one would put a plausible wrong number into both the "

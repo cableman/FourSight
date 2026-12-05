@@ -71,15 +71,6 @@ min_clearance_z = 0.0
 require_spindle_before_cut = true
 retract_before_toolchange = true
 
-[stock]
-shape = "cylinder"
-diameter = 42.8
-length = 130.0
-axis_min = 0.0
-
-# Drives the solid view only; no verifier reads it. One cutter for the whole program — there is no tool
-# table — so a program that changes tools is carved wrongly wherever the other tool cut, and the view
-# says so rather than hiding it.
-[tool]
-diameter = 6.0
-shape = "flat"
+# The blank and the cutter are not in this file. They change from job to job: the application reads
+# the diameter from the post's `( Diameter = ... mm)` header line, or asks when a file opens, and
+# File > Stock and tool changes both.

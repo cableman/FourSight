@@ -2333,7 +2333,40 @@ makes a profile look more configured than it is.
 
 ---
 
-**Project status: M0–M17 complete except T0.8/T0.9**, which need a clean Windows VM to launch the bundle on.
+## M18 — Stock set for each run
+
+**Why this exists.** The blank changes from job to job on one machine, and the profile describes the
+machine. `PLAN.md` § Stock is set for each run has the design.
+
+- [x] **T18.1 — `[stock]` leaves the profile.** The loader, the schema, the editor and both shipped
+      profiles lose the section. A `[stock]` table in an old file is an unrecognized key.
+      `StockBox` and `StockCylinder` refuse values that describe no solid.
+      Files: `machine/profile.py`, `machine/profile_schema.py`, `profiles/*.toml`
+- [x] **T18.2 — `sim/stock.py`: the stock from the program header.** The diameter comes from
+      `( Diameter = … mm)`. The length is the extent of all motion along the rotary axis.
+- [x] **T18.3 — the CLI.** `--stock-cylinder` and `--stock-box` on `check`, and the header when
+      neither is given, with a `note:` on stderr.
+- [x] **T18.4 — the GUI.** `gui/stock_dialog.py`, `File → Stock and tool…`, and the question when a
+      file opens with no header stock. A reload and an applied profile keep the stock.
+
+---
+
+## M19 — Z zero on the surface, and the cutter set for each run
+
+**Why this exists.** M18 found that `[kinematics].centerline_offset` follows the blank when Z is zeroed
+on its surface, and the cutter changes from job to job as the blank does. `PLAN.md` § Stock is set for
+each run has the design.
+
+- [x] **T19.1 — Z zero on the surface.** `StockCylinder.z_zero_on_surface`, `sim.stock.apply_stock`,
+      the checkbox in the stock dialog, and `--z-zero-on-surface` on `check`. Closes `OPEN.md` § 12.
+- [x] **T19.2 — `[tool]` leaves the profile.** The stock dialog sets the cutter, and
+      `MainWindow.set_tool` runs the carve again.
+- [x] **T19.3 — the section toggle leaves the profile editor.** `Group.toggle`, the whole-section
+      `Edit` and the toggle branches of `_GroupEditor` had no section left to serve.
+
+---
+
+**Project status: M0–M19 complete except T0.8/T0.9**, which need a clean Windows VM to launch the bundle on.
 Everything still owed — that gate, one defect and two owed items — is in **`OPEN.md`**.
 
 ---

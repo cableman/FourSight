@@ -114,22 +114,22 @@ def test_a_key_is_inserted_after_the_sections_last_content_line() -> None:
 
 
 def test_a_section_the_file_never_had_is_appended() -> None:
-    edited = doc().apply([Edit("stock", "min", (0.0, 0.0, -20.0))])
-    assert "[stock]" in edited.text
-    assert edited.value("stock", "min") == [0.0, 0.0, -20.0]
+    edited = doc().apply([Edit("kinematics", "centerline_offset", (0.0, 0.0, -20.0))])
+    assert "[kinematics]" in edited.text
+    assert edited.value("kinematics", "centerline_offset") == [0.0, 0.0, -20.0]
     assert edited.text.startswith("# a machine"), "nothing above is disturbed"
 
 
 def test_an_edit_round_trips_through_the_loader() -> None:
     edited = doc().apply(
         [
-            Edit("stock", "min", (0.0, 0.0, -20.0)),
-            Edit("stock", "max", (100.0, 80.0, 0.0)),
+            Edit("kinematics", "centerline_offset", (0.0, 0.0, -20.0)),
+            Edit("limits", "max_plunge_feed", 300.0),
         ]
     )
-    stock = edited.profile().stock
-    assert stock is not None
-    assert stock.min == (0.0, 0.0, -20.0) and stock.max == (100.0, 80.0, 0.0)
+    profile = edited.profile()
+    assert profile.kinematics.centerline_offset == (0.0, 0.0, -20.0)
+    assert profile.limits.max_plunge_feed == 300.0
 
 
 # --------------------------------------------------------------------------- switching off
@@ -160,38 +160,23 @@ def test_a_value_switched_off_and_on_again_comes_back() -> None:
     assert "# mm/min" in line_of(on.text, "max_feed")
 
 
-# --------------------------------------------------------------------------- whole-section toggle
+# --------------------------------------------------------------------------- a commented-out section
 
-WITH_STOCK = """[machine]
+SAFETY_OFF = """[machine]
 units = "mm"
 
-[stock]
-min = [0.0, 0.0, -20.0]
-max = [100.0, 80.0, 0.0]
+# [safety]
+# The clearance plane of this fixture.
+# min_clearance_z = 5.0
 """
 
 
-def test_switching_a_section_off_takes_its_header_with_it() -> None:
-    """Leaving `[stock]` behind with both keys commented out is the present-but-empty section the
-    loader refuses — so a section switched off key-by-key would refuse to load at all."""
-    edited = doc(WITH_STOCK).apply([Edit("stock", None, UNSET)])
-    assert "# [stock]" in edited.text
-    assert edited.profile().stock is None, "and it must still load"
-
-
-def test_switching_a_section_back_on_reactivates_the_block_in_place() -> None:
-    off = doc(WITH_STOCK).apply([Edit("stock", None, UNSET)])
-    on = off.apply([Edit("stock", None, True)])
-    assert on.profile().stock is not None
-    assert on.text.count("[stock]") == 1, "not appended a second time"
-    assert on.value("stock", "min") == [0.0, 0.0, -20.0], "the numbers came back"
-
-
 def test_setting_a_key_inside_a_commented_out_section_reactivates_it() -> None:
-    off = doc(WITH_STOCK).apply([Edit("stock", None, UNSET)])
-    on = off.apply([Edit("stock", "max", (50.0, 50.0, 0.0))])
-    stock = on.profile().stock
-    assert stock is not None and stock.max == (50.0, 50.0, 0.0)
+    """In place, and without the prose: an uncommented sentence is not valid TOML."""
+    on = doc(SAFETY_OFF).apply([Edit("safety", "min_clearance_z", 3.0)])
+    assert on.profile().safety.min_clearance_z == 3.0
+    assert on.text.count("[safety]") == 1, "not appended a second time"
+    assert "# The clearance plane of this fixture." in on.text
 
 
 # --------------------------------------------------------------------------- line endings, quoting
@@ -254,14 +239,6 @@ def test_the_shipped_profile_is_editable_without_loss() -> None:
     assert edited.profile().unknown_keys == ()
 
 
-def test_switching_stock_on_in_the_shipped_profile_produces_a_loadable_profile() -> None:
-    text = default_profile_path().read_text(encoding="utf-8")
-    edited = doc(text).apply([Edit("stock", None, True)])
-    stock = edited.profile().stock
-    assert stock is not None, "the shipped profile's commented-out example is a working one"
-    assert stock.min == (0.0, 0.0, -20.0) and stock.max == (100.0, 80.0, 0.0)
-
-
 def test_the_shipped_profile_is_unchanged_by_a_no_op_edit_list() -> None:
     text = default_profile_path().read_text(encoding="utf-8")
     assert doc(text).apply([]).text == text
@@ -312,14 +289,12 @@ def test_group_sections_are_unique_and_ordered_as_shown() -> None:
     assert len(sections) == len(set(sections))
 
 
-def test_required_fields_that_have_no_loader_default_are_only_in_toggled_groups() -> None:
-    """A required field with no default must not be reachable in a section that can be absent, or the
-    form could produce a section the loader refuses. `[stock]`'s two bounds are exactly that case,
-    which is why that group is a toggle."""
+def test_every_required_field_has_a_loader_default() -> None:
+    """A required field with no default could produce a section that the loader refuses, because the
+    form has no way to leave it out."""
     for group in GROUPS:
         for field in group.fields:
-            if not field.optional and field.default is None:
-                assert group.toggle, f"{field.section}.{field.key}"
+            assert field.optional or field.default is not None, f"{field.section}.{field.key}"
 
 
 @pytest.mark.parametrize(

@@ -88,12 +88,6 @@ def test_an_unset_field_shows_unchecked_with_its_example_value(dialog) -> None:
     assert plunge.editors[0].isEnabled() is False
 
 
-def test_a_toggled_section_starts_off_when_the_file_has_it_commented_out(dialog) -> None:
-    stock = group_of(dialog, "stock")
-    assert stock.box.isChecked() is False
-    assert stock.rows["min"].editors[0].isEnabled() is False
-
-
 def test_the_heading_says_when_the_profile_is_the_packaged_one(dialog) -> None:
     """Apply works on it; Save would be writing into site-packages, so the dialog says so."""
     assert "packaged with FourSight" in dialog._heading.text()
@@ -166,32 +160,6 @@ def test_switching_a_field_on_uses_the_commented_out_example(dialog) -> None:
     assert dialog.document.profile().limits.max_plunge_feed == 300.0
 
 
-def test_switching_a_section_on_reveals_the_values_its_comment_already_held(dialog) -> None:
-    """Ticking Stock must not present two empty rows and a "required" error.
-
-    The shipped profile's commented-out `[stock]` carries working example values, and reactivating the
-    block is what brings them back — the comment-preserving design paying off.
-    """
-    stock = group_of(dialog, "stock")
-    stock.box.setChecked(True)
-    assert stock.rows["min"].editors[0].text() == "0.0"
-    assert stock.rows["max"].editors[0].text() == "100.0"
-    assert dialog.apply() is True
-    box = dialog.document.profile().stock
-    assert box is not None
-    assert box.min == (0.0, 0.0, -20.0) and box.max == (100.0, 80.0, 0.0)
-
-
-def test_switching_a_section_off_still_loads(dialog) -> None:
-    """A section switched off key-by-key would leave the present-but-empty table the loader refuses."""
-    stock = group_of(dialog, "stock")
-    stock.box.setChecked(True)
-    assert dialog.apply() is True
-    stock.box.setChecked(False)
-    assert dialog.apply() is True
-    assert dialog.document.profile().stock is None
-
-
 def test_reverting_discards_unapplied_edits(dialog) -> None:
     row(dialog, "limits", "max_feed").editors[0].setText("1500.0")
     dialog.revert()
@@ -226,10 +194,11 @@ def test_an_empty_required_field_says_which_one(dialog) -> None:
     assert "Arc chord deviation" in dialog._error.text()
 
 
-def test_a_stock_corner_names_the_component_that_is_wrong(dialog) -> None:
-    stock = group_of(dialog, "stock")
-    stock.box.setChecked(True)
-    stock.rows["min"].editors[1].setText("oops")
+def test_a_vector_names_the_component_that_is_wrong(dialog) -> None:
+    offset = row(dialog, "kinematics", "centerline_offset")
+    if offset.check is not None:
+        offset.check.setChecked(True)
+    offset.editors[1].setText("oops")
     assert dialog.apply() is False
     assert "(Y)" in dialog._error.text()
 
@@ -388,66 +357,15 @@ def test_path_is_optional(qt_app, shipped) -> None:
     assert isinstance(dialog.path, (Path, type(None)))
 
 
-# --------------------------------------------------------------------- cylindrical stock (M9)
+# --------------------------------------------------------------------------- units
 
 
-def test_the_shape_selector_gates_the_two_sets_of_dimensions(dialog) -> None:
-    stock = group_of(dialog, "stock")
-    stock.box.setChecked(True)
-    assert stock.rows["min"].check is None, "a box corner is required, not optional"
-    assert stock.rows["diameter"].editors[0].isEnabled() is False, "cylinder keys are gated off"
-
-    stock.rows["shape"].editors[0].setCurrentText("cylinder")
-    dialog._on_field_changed()
-    assert stock.rows["diameter"].editors[0].isEnabled() is True
-    assert stock.rows["min"].editors[0].isEnabled() is False
-
-
-def test_switching_to_a_cylinder_removes_the_box_keys(dialog) -> None:
-    """The loader refuses a section carrying both shapes' keys, so the ones that no longer apply have
-    to be *removed* rather than left behind — otherwise Apply fails for something the user never
-    touched."""
-    stock = group_of(dialog, "stock")
-    stock.box.setChecked(True)
-    assert dialog.apply() is True, dialog._error.text()
-
-    stock.rows["shape"].editors[0].setCurrentText("cylinder")
-    stock.rows["diameter"].editors[0].setText("50.0")
-    stock.rows["length"].editors[0].setText("200.0")
-    stock.rows["axis_min"].editors[0].setText("0.0")
-    assert dialog.apply() is True, dialog._error.text()
-
-    from foursight.machine.profile import StockCylinder
-
-    stock_value = dialog.document.profile().stock
-    assert isinstance(stock_value, StockCylinder)
-    assert stock_value.diameter == 50.0 and stock_value.length == 200.0
-    assert dialog.document.value("stock", "min") is None, "the box corners were removed"
-
-
-def test_a_cylinder_can_be_configured_from_scratch(qt_app) -> None:
-    from foursight.gui.profile_dialog import ProfileDialog
-    from foursight.machine.profile import StockCylinder
-
-    document = ProfileDocument.from_text('[machine]\nunits = "mm"\n')
-    dialog = ProfileDialog(document)
-    stock = group_of(dialog, "stock")
-    stock.box.setChecked(True)
-    stock.rows["shape"].editors[0].setCurrentText("cylinder")
-    for key, value in (("diameter", "50.0"), ("length", "200.0"), ("axis_min", "-10.0")):
-        stock.rows[key].editors[0].setText(value)
-    assert dialog.apply() is True, dialog._error.text()
-    built = dialog.document.profile().stock
-    assert isinstance(built, StockCylinder)
-    assert built.axis_min == -10.0 and built.axis_max == 190.0
-
-
-def test_a_cylinder_dimension_shows_the_files_length_units(qt_app) -> None:
+def test_a_length_shows_the_files_length_units(qt_app) -> None:
     from foursight.gui.profile_dialog import ProfileDialog
 
     document = ProfileDocument.from_text('[machine]\nunits = "inch"\n')
     dialog = ProfileDialog(document)
-    assert row(dialog, "stock", "diameter").unit.text() == "in"
+    assert row(dialog, "safety", "min_clearance_z").unit.text() == "in"
 
 
 def test_switching_the_dialect_back_removes_the_setting_it_refuses(dialog) -> None:

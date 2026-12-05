@@ -18,6 +18,7 @@ through the wait, a failure, or a cancellation.
 """
 
 from contextlib import contextmanager
+from dataclasses import replace
 from pathlib import Path
 
 from PySide6.QtCore import QDeadlineTimer, QEventLoop, Qt, QThread
@@ -45,11 +46,20 @@ from foursight.gui.editor import CodeEditor
 from foursight.gui.profile_dialog import ProfileDialog
 from foursight.gui.selection import LineSelection, select_line
 from foursight.gui.session import OpenedProgram
+from foursight.gui.stock_dialog import StockDialog
 from foursight.gui.timeline_bar import TimelineBar
 from foursight.gui.viewport3d import ToolpathViewport
 from foursight.machine.kinematics import KinematicsError, apply_display_transform
-from foursight.machine.profile import MachineProfile, StockCylinder, default_profile_path
+from foursight.machine.profile import (
+    Kinematics,
+    MachineProfile,
+    StockCylinder,
+    StockEnvelope,
+    Tool,
+    default_profile_path,
+)
 from foursight.machine.profile_doc import ProfileDocument
+from foursight.sim.stock import apply_stock, describe, stock_from_header
 
 GCODE_FILTER = "G-code (*.nc *.ngc *.gcode *.tap *.cnc);;All files (*)"
 _BANNER_STYLE = "background: #7a2a12; color: #ffe9c9; padding: 5px 9px; font-weight: 600;"
@@ -202,6 +212,7 @@ class MainWindow(QMainWindow):
         self._add(file_menu, "Save &as…", QKeySequence.SaveAs, self.save_as)
         file_menu.addSeparator()
         self._add(file_menu, "&Machine profile…", QKeySequence("Ctrl+M"), self.show_profile_dialog)
+        self._add(file_menu, "S&tock and tool…", QKeySequence("Ctrl+K"), self.prompt_for_stock)
         file_menu.addSeparator()
         self._add(file_menu, "&Quit", QKeySequence.Quit, self.close)
 
@@ -267,7 +278,7 @@ class MainWindow(QMainWindow):
         self.solid_action.setCheckable(True)
         self.solid_action.setShortcut(QKeySequence("Ctrl+D"))
         self.solid_action.setToolTip(
-            "Carve the [stock] blank with the [tool] cutter and show the result as a shaded solid. "
+            "Carve the stock blank with the cutter and show the result as a shaded solid. "
             "A heightfield, so it cannot show undercuts, and it carves with one tool"
         )
         self.solid_action.toggled.connect(self._on_solid_toggled)
@@ -367,6 +378,9 @@ class MainWindow(QMainWindow):
             loader.loaded.disconnect()
             loader.failed.disconnect()
             loader.cancelled.disconnect()
+            # Last, so that the four above are gone even if this one raises. Diagnostics from a
+            # superseded check must not land: a change of stock supersedes a check on each open.
+            loader.verified.disconnect()
         except RuntimeError:  # pragma: no cover - already disconnected
             pass
         loader.cancel()
@@ -392,9 +406,109 @@ class MainWindow(QMainWindow):
 
     def _on_file_loaded(self, program: OpenedProgram) -> None:
         """A load from disk: the buffer now equals the file, and the file's format is known."""
+        # A file that was not on screen before is a different job, and a different job has a
+        # different blank. A reload of the same file keeps the stock that the user set.
+        other_job = self._on_disk is None or program.path != self._on_disk.path
         self._on_loaded(program)
         self._on_disk = program.loaded
         self.editor.document().setModified(False)
+        if other_job:
+            self._choose_stock(program)
+
+    # ------------------------------------------------------------------ stock and tool
+
+    #: Where the stock on screen came from, for the status bar. Empty when the user gave it.
+    _stock_origin = ""
+    #: The kinematics of the profile file, while a stock with Z zero on its surface has moved the
+    #: rotary axis of `self.profile`. None while the two are the same.
+    _file_kinematics: Kinematics | None = None
+
+    def _choose_stock(self, program: OpenedProgram) -> None:
+        """Set the stock for a file that was not on screen before.
+
+        The program header is the first source. With no header value the window asks, and no answer
+        means no stock: the blank of the previous job must not judge this program. The cutter stays,
+        because only the solid view reads it and the user sees it in the dialog.
+        """
+        stock = stock_from_header(
+            program.loaded.text, program.simulation.store, self.profile.kinematics
+        )
+        # The header gives the diameter only. The status bar says so, or the length reads as a fact
+        # about the blank.
+        origin = "" if stock is None else " (diameter from the header, length from the toolpath)"
+        previous = self.profile.stock
+        if stock is None:
+            accepted, stock, tool = self._ask_stock()
+            if accepted:
+                self.set_tool(tool)
+        elif isinstance(previous, StockCylinder):
+            # Where the operator zeroes Z is a habit and not a property of one blank. The header
+            # does not state it, so the last answer stands.
+            stock = replace(stock, z_zero_on_surface=previous.z_zero_on_surface)
+        self.set_stock(stock, origin)
+
+    def prompt_for_stock(self) -> None:
+        """Let the user change the stock and the cutter. Cancel changes nothing."""
+        accepted, stock, tool = self._ask_stock()
+        if accepted:
+            self.set_tool(tool)
+            self.set_stock(stock)
+
+    def _ask_stock(self) -> tuple[bool, StockEnvelope | None, Tool | None]:
+        """Show the stock dialog. Returns whether the user accepted it, the stock and the cutter.
+
+        The dialog is modal, and a modal that no test answers blocks the whole suite. A test that
+        opens a file through a window replaces this method for that reason.
+        """
+        dialog = StockDialog(
+            self.profile.stock,
+            self.profile.tool,
+            self.profile.declared_units,
+            z_is_radial=self.profile.kinematics.rotary_axis != "z",
+            parent=self,
+        )
+        if dialog.exec() != StockDialog.Accepted:
+            return False, None, None
+        return True, dialog.stock(), dialog.tool()
+
+    def set_stock(self, stock: StockEnvelope | None, origin: str = "") -> None:
+        """Change the stock and run the pipeline again.
+
+        The stock goes into the profile that all stages read, the same way a dialect override does.
+        Thus the verifier and the carve cannot disagree about the blank. A stock with Z zero on its
+        surface also moves the rotary axis, which changes the geometry, so the full reload is the
+        correct path and not only the available one.
+        """
+        self._stock_origin = origin
+        if stock == self.profile.stock:
+            return
+        self.profile = self._with_stock(self.profile, stock)
+        if self.program is not None:
+            self._reload_from_buffer(self.editor.toPlainText(), "Checking against the new stock…")
+
+    def _with_stock(self, profile: MachineProfile, stock: StockEnvelope | None) -> MachineProfile:
+        """``profile`` with ``stock``, and the rotary axis where that stock puts it.
+
+        `apply_stock` starts from the kinematics of the profile file. Without that, a blank of a
+        new diameter moves an axis that the last blank moved already, and switching the choice off
+        leaves the axis where the last blank put it.
+        """
+        base = replace(profile, kinematics=self._file_kinematics or profile.kinematics)
+        applied = apply_stock(base, stock)
+        moved = applied.kinematics != base.kinematics
+        self._file_kinematics = base.kinematics if moved else None
+        return applied
+
+    def set_tool(self, tool: Tool | None) -> None:
+        """Change the cutter of the solid view. No verifier reads it, so only the carve runs again."""
+        if tool == self.profile.tool:
+            return
+        self.profile = replace(self.profile, tool=tool)
+        if self.solid_action.isChecked():
+            if tool is None:
+                self.solid_action.setChecked(False)
+            else:
+                self._start_carve()
 
     def _on_failed(self, path: Path, message: str) -> None:
         self._set_busy(False)
@@ -534,7 +648,14 @@ class MainWindow(QMainWindow):
 
         name = program.path.name if program.path else "(buffer)"
         self.setWindowTitle(f"{name}[*] — FourSight")
-        self.statusBar().showMessage(f"{name}  ·  {program.summary.headline}")
+        stock = self.profile.stock
+        # The stock is always named, with its origin when the user did not give it.
+        blank = (
+            f"  ·  stock{self._stock_origin}: {describe(stock, self.profile.declared_units)}"
+            if stock
+            else ""
+        )
+        self.statusBar().showMessage(f"{name}  ·  {program.summary.headline}{blank}")
         self._update_banner(program)
 
     def _update_banner(self, program: OpenedProgram) -> None:
@@ -811,7 +932,11 @@ class MainWindow(QMainWindow):
         source = (
             self._profile_dialog.path if self._profile_dialog is not None else self.profile.path
         )
-        self.profile = document.profile(path=source)
+        # The profile text has no stock and no cutter in it. Those of this run move to the new
+        # profile, and the stock puts the rotary axis of the new file where it must be.
+        self._file_kinematics = None
+        fresh = replace(document.profile(path=source), tool=self.profile.tool)
+        self.profile = self._with_stock(fresh, self.profile.stock)
         self._document = document
         name = self.profile.name
         if self.program is None:
@@ -895,9 +1020,9 @@ class MainWindow(QMainWindow):
         required = self._solid_needs_part_coordinates()
         if required is None:
             self._refuse_solid(
-                "The machine profile needs both a [stock] blank and a [tool] cutter to carve a solid. "
+                "The solid view needs a stock blank and a cutter. "
                 "Neither is guessed: a solid carved from an invented blank or an invented cutter is a "
-                "confident picture of the wrong part.\n\nAdd them under File → Machine profile."
+                "confident picture of the wrong part.\n\nSet both under File → Stock and tool."
             )
             return
 

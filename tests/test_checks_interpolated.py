@@ -6,9 +6,11 @@ crash the machine. Every test here therefore uses geometry where the two checks 
 arc that violated at its endpoints would prove nothing about interpolation.
 """
 
+from dataclasses import replace
+
 import pytest
 
-from foursight.machine.profile import load_profile_text
+from foursight.machine.profile import StockBox, load_profile_text
 from foursight.parser.resolver import parse
 from foursight.sim.simulator import simulate
 from foursight.verify.report import Severity
@@ -38,8 +40,10 @@ g54 = [0.0, 0.0, 0.0, 0.0]
 BULGING_ARC = "G21 G90 G17 G54\nS8000 M3\nG0 X30 Y90 Z0\nG2 X70 Y90 I20 J0 F600\nM30\n"
 
 
-def check(program: str, profile_text: str = SMALL_ENVELOPE, *, interpolated: bool = True):
-    profile = load_profile_text(profile_text)
+def check(
+    program: str, profile_text: str = SMALL_ENVELOPE, *, interpolated: bool = True, stock=None
+):
+    profile = replace(load_profile_text(profile_text), stock=stock)
     result = parse(program)
     segments = simulate(result.commands, profile).store if interpolated else None
     return verify(
@@ -253,12 +257,10 @@ def test_interpolated_checking_scales_to_many_segments() -> None:
 # is a straight line, so its endpoints *are* its path. What the interpolated path adds is rapids the
 # endpoint walker never produces at all, a G28's two legs above everything else.
 
+BLANK = StockBox(min=(0.0, 0.0, -20.0), max=(100.0, 80.0, 0.0))
 STOCK_ENVELOPE = """
 [machine]
 units = "mm"
-[stock]
-min = [0.0, 0.0, -20.0]
-max = [100.0, 80.0, 0.0]
 [offsets]
 g54 = [0.0, 0.0, 0.0, 0.0]
 [axes.x]
@@ -303,7 +305,7 @@ M30
 def _stock(program: str, *, interpolated: bool = True):
     return [
         d
-        for d in check(program, STOCK_ENVELOPE, interpolated=interpolated)
+        for d in check(program, STOCK_ENVELOPE, interpolated=interpolated, stock=BLANK)
         if d.rule_id == STOCK_RULE
     ]
 
