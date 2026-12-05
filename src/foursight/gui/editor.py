@@ -84,7 +84,7 @@ def _format(kind: TokenKind) -> QTextCharFormat:
 class LineNumberGutter(QWidget):
     """The margin that draws line numbers. Owned by `CodeEditor`, never used alone."""
 
-    def __init__(self, editor: "CodeEditor") -> None:
+    def __init__(self, editor: CodeEditor) -> None:
         super().__init__(editor)
         self._editor = editor
 

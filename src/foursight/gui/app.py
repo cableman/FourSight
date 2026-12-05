@@ -76,7 +76,7 @@ def _add_dialect_arguments(parser: argparse.ArgumentParser) -> None:
 
 def resolve_profile(
     profile_arg, dialect: str | None, arc_centre: str | None
-) -> "tuple[object, object]":
+) -> tuple[object, object]:
     """The effective profile *and* the text it came from. Imports no Qt, so it is testable directly.
 
     Resolved once, at the boundary — and here that means into the profile's own **text**, not only into

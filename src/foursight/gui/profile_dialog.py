@@ -257,7 +257,7 @@ class ProfileDialog(QDialog):
             self._fail("the form has no field for " + ", ".join(missing))
         return placed > 0
 
-    def _row(self, section: str, key: str | None) -> "_Row | None":
+    def _row(self, section: str, key: str | None) -> _Row | None:
         if key is None:
             return None
         for group in self._groups:

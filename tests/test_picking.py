@@ -38,7 +38,7 @@ def orthographic(scale: float = 8.0, offset=(0.0, 0.0)) -> np.ndarray:
     return mvp
 
 
-def store_of(*polylines) -> "SegmentBuilder":
+def store_of(*polylines) -> SegmentBuilder:
     builder = SegmentBuilder()
     for line_no, points in enumerate(polylines, start=1):
         builder.add_polyline(np.array(points, dtype=np.float64), Kind.FEED, line_no)

@@ -40,7 +40,7 @@ testpaths = ["tests"]
 
 [tool.ruff]
 line-length = 100
-target-version = "py311"
+target-version = "py314"
 src = ["src", "tests"]
 # Ruff formats Python code blocks embedded in Markdown. PLAN.md's snippets use aligned
 # comment columns deliberately, and `ruff format .` would rewrite the design document —

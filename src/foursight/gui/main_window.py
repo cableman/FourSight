@@ -764,7 +764,7 @@ class MainWindow(QMainWindow):
 
     # ------------------------------------------------------------------ machine profile (T8.2)
 
-    def show_profile_dialog(self) -> "ProfileDialog":
+    def show_profile_dialog(self) -> ProfileDialog:
         """Open the profile editor, reusing the one instance so unapplied edits survive a peek.
 
         Non-modal on purpose: the whole point is to change a limit and watch the diagnostics list

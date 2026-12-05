@@ -99,7 +99,7 @@ class SegmentStore:
         return self.kind == kind
 
     @classmethod
-    def empty(cls) -> "SegmentStore":
+    def empty(cls) -> SegmentStore:
         """A store with no segments, so callers need not special-case an empty program."""
         return cls(
             lin=np.empty((0, 2, 3), dtype=np.float64),

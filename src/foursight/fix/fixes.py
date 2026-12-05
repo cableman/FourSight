@@ -374,7 +374,7 @@ def inject_feed_rate(context: FixContext) -> FixResult:
     fix_id = "fix.inject-feed-rate"
     try:
         feed = float(context.parameter)  # type: ignore[arg-type]
-    except (TypeError, ValueError):
+    except TypeError, ValueError:
         return refuse(fix_id, "a feed rate is needed, in the program's own units per minute")
     if feed <= 0:
         return refuse(fix_id, f"a feed rate must be positive; got {feed:g}")

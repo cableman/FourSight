@@ -79,7 +79,7 @@ def legend_entries(
     *,
     highlighted: bool = False,
     marker: bool = False,
-    solid: "Sequence[str] | None" = None,
+    solid: Sequence[str] | None = None,
 ) -> tuple[LegendEntry, ...]:
     """The rows for what is currently drawn, or ``()`` when nothing is.
 

@@ -183,7 +183,7 @@ def open_loaded(
 
 
 def verify_program(
-    opened: "OpenedProgram", profile: MachineProfile, *, block_delete: bool = False
+    opened: OpenedProgram, profile: MachineProfile, *, block_delete: bool = False
 ) -> tuple[Diagnostic, ...]:
     """Run the verifier over an already-loaded program.
 

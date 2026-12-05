@@ -51,16 +51,18 @@ for anything it does not cover. When a change alters the design (new dependency,
 
 **All Python runs inside the project venv at `.venv/`.** Never invoke bare `python`, `pip`, `pytest`, or `ruff` — they may resolve to system Python. Call the venv binaries directly (shown below), or activate first with `source .venv/bin/activate`. On Windows the binaries live in `.venv\Scripts\`.
 
-The venv runs **CPython 3.12.10**. `PLAN.md` requires 3.11+ (`tomllib` is stdlib only from 3.11), and bare `python3` on this machine is **3.10** — so never bootstrap with plain `python3`. The system's `/usr/bin/python3.11` is `3.11.0rc1`, a release candidate, and is **actively broken for this purpose**: `python3.11 -m venv` fails in `ensurepip`, so the venv is created without pip and nothing can be installed into it. Verified, not assumed. Do not reach for it.
+The venv runs **CPython 3.14**. `pyproject.toml` requires `>=3.14`, and `/usr/bin/python3` on this machine is **3.14.4**. An older interpreter cannot install the package: `pip install -e` refuses it.
 
-If `.venv/` does not exist, create it before doing anything else. Let `uv` install the interpreter: it downloads CPython 3.12 if no copy is cached, and `--seed` puts `pip` in the venv:
+If `.venv/` does not exist, create it before doing anything else. Name the interpreter explicitly, and install both extras, because the GUI tests need `[gui]`:
 
 ```bash
-uv venv --python 3.12 --seed .venv
-.venv/bin/pip install -e ".[dev]"
+python3.14 -m venv .venv
+.venv/bin/pip install -e ".[dev,gui]"
 ```
 
-Verify with `.venv/bin/python --version` before proceeding; if it reports 3.10, delete `.venv/` and start again.
+Do not use `uv` for this on this machine: it is a snap, and it fails in `snap-confine` before it does anything.
+
+Verify with `.venv/bin/python --version` before proceeding; if it reports less than 3.14, delete `.venv/` and start again.
 
 These are the commands `PLAN.md` mandates; they become runnable once `pyproject.toml` and the package exist.
 
@@ -398,7 +400,7 @@ overridable and set from `PLAN.md`'s requirement rather than from local measurem
 - No new third-party dependencies without updating the Tech Stack table in `PLAN.md`.
 - Prefer dataclasses over dicts for structured data; keep functions under ~50 lines.
 - Applying a fix invalidates every line number. The contract is **one fix → full re-parse → re-verify → rebuild segments**. No batch application, no diff rebasing.
-- Ruff config lives in `pyproject.toml` — line length 100, target py311, `select = ["E", "F", "W", "I", "N", "UP", "B", "SIM", "NPY", "S"]`.
+- Ruff config lives in `pyproject.toml` — line length 100, target py314, `select = ["E", "F", "W", "I", "N", "UP", "B", "SIM", "NPY", "S"]`.
 
 ## Testing
 

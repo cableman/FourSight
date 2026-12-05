@@ -68,7 +68,7 @@ class ProfileDocument:
     raw: dict
 
     @classmethod
-    def from_text(cls, text: str) -> "ProfileDocument":
+    def from_text(cls, text: str) -> ProfileDocument:
         """Parse the text. Raises `ProfileError` on malformed TOML, matching `load_profile_text`."""
         try:
             raw = tomllib.loads(text)
@@ -107,7 +107,7 @@ class ProfileDocument:
             table = table[part]
         return isinstance(table, dict)
 
-    def profile(self, path: "Path | None" = None) -> MachineProfile:
+    def profile(self, path: Path | None = None) -> MachineProfile:
         """Validate and build. Raises `ProfileError`, which the caller reports rather than swallows.
 
         ``path`` is carried onto the profile so it still knows where it came from — the GUI re-reads it
@@ -116,7 +116,7 @@ class ProfileDocument:
         """
         return load_profile_text(self.text, path=path)
 
-    def apply(self, edits: "list[Edit] | tuple[Edit, ...]") -> "ProfileDocument":
+    def apply(self, edits: list[Edit] | tuple[Edit, ...]) -> ProfileDocument:
         """Return a new document with each edit applied to the text in place.
 
         An `Edit` whose ``key`` is ``None`` addresses the whole section: ``UNSET`` comments out its

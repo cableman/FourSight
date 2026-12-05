@@ -137,7 +137,7 @@ class ImportPlan:
     notes: tuple[Note, ...]
     warnings: tuple[str, ...] = ()
 
-    def edits(self, rows: "tuple[Row, ...] | list[Row] | None" = None) -> list[Edit]:
+    def edits(self, rows: tuple[Row, ...] | list[Row] | None = None) -> list[Edit]:
         """The edits for ``rows``, defaulting to the rows that are writable **and ticked**.
 
         The default is what the dialog opens with, so a test driving `edits()` drives what an operator
@@ -152,7 +152,7 @@ class ImportPlan:
 # --------------------------------------------------------------------------- reading
 
 
-def read(path: "str | Path") -> Mach3Profile:
+def read(path: str | Path) -> Mach3Profile:
     """Read a Mach3 profile. ``OSError`` propagates; a file that is not one raises `ProfileError`."""
     resolved = Path(path)
     data = resolved.read_bytes()

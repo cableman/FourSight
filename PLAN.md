@@ -41,7 +41,7 @@ The dialect is **selectable** — `[dialect].name` in the machine profile, or `-
 
 | Concern | Choice | Notes |
 |---|---|---|
-| Language | Python 3.11+ | |
+| Language | Python 3.14+ | `requires-python` in `pyproject.toml` |
 | Environment | `venv` (`.venv/` at repo root) | **Always.** Never install into or run against system Python |
 | GUI shell | PySide6 (Qt) | Behind the `[gui]` extra — see below |
 | 3D rendering | pyqtgraph GLViewWidget (OpenGL) | Behind `[gui]`. Batch into ≤ 10 `GLLinePlotItem`s; see Rendering Constraints |
@@ -2164,10 +2164,10 @@ Precedence is **`--dialect` / `--arc-centre` > `[dialect]` in the profile > `lin
 
 - **Everything Python runs inside the project venv at `.venv/`.** Never invoke bare `python`, `pip`, `pytest`, or `ruff` — they may resolve to system Python. Either activate first, or call the venv binaries directly (`.venv/bin/python`, `.venv/bin/pytest`; `.venv\Scripts\` on Windows). If `.venv/` is missing, create it before running anything:
 
-  Bootstrap with an **explicit 3.11+ interpreter** — bare `python3` is not guaranteed to be one (on the current dev machine it is 3.10). See CLAUDE.md for the interpreter path in use.
+  Bootstrap with an **explicit 3.14+ interpreter** — bare `python3` is not guaranteed to be one. See CLAUDE.md for the interpreter in use.
 
   ```bash
-  <python3.11+> -m venv .venv
+  <python3.14+> -m venv .venv
   .venv/bin/pip install -e ".[dev]"
   ```
 
@@ -2187,7 +2187,7 @@ Precedence is **`--dialect` / `--arc-centre` > `[dialect]` in the profile > `lin
 ```toml
 [tool.ruff]
 line-length = 100
-target-version = "py311"
+target-version = "py314"
 src = ["src", "tests"]
 # Ruff formats Python code blocks embedded in Markdown. This file's snippets use aligned
 # comment columns deliberately, and `ruff format .` rewrites them — so Markdown is excluded.

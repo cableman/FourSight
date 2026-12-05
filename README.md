@@ -28,19 +28,19 @@ wrong output. Measured: a four-turn wrap lands on its cylinder to within 3.55e-1
 ## Install
 
 ```bash
-python3 -m venv .venv                    # any Python 3.11 or newer
+python3.14 -m venv .venv                 # Python 3.14 or newer
 .venv/bin/pip install -e ".[gui]"        # viewer; omit [gui] for the CLI only
 ```
 
-**Python 3.11 or newer** — `tomllib` is stdlib from 3.11. Check what you got before going further, because
-a distribution's `python3` is often older than you assume:
+**Python 3.14 or newer** — `pyproject.toml` requires it, and `pip` refuses an older one. Check what you got
+before going further, because a distribution's `python3` is often older than you assume:
 
 ```bash
 .venv/bin/python --version
 ```
 
-If that reports 3.10, delete `.venv` and let [uv](https://docs.astral.sh/uv/) install a newer Python
-(`uv venv --python 3.12 --seed .venv`), then run the `pip install` line again.
+If that reports less than 3.14, delete `.venv` and create it again with a 3.14 interpreter, then run the
+`pip install` line again. [uv](https://docs.astral.sh/uv/) can install one: `uv venv --python 3.14 --seed .venv`.
 
 ## Use
 

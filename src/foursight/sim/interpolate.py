@@ -89,7 +89,7 @@ class Path:
         return self.error is None
 
     @classmethod
-    def failed(cls, reason: str) -> "Path":
+    def failed(cls, reason: str) -> Path:
         return cls(
             points=np.empty((0, 3), dtype=np.float64),
             rotations=np.empty(0, dtype=np.float64),
