@@ -463,6 +463,7 @@ class PlungeFeedTooHigh(Rule):
                     f"{format_feed(limit, units)}{others}"
                 ),
                 offset=first.ref.start,
+                fix_ids=("fix.limit-plunge-feed",),
             )
 
 

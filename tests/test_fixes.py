@@ -487,3 +487,57 @@ def test_arc_centre_recomputation_stays_incremental_by_default(profile) -> None:
     assert result.applied, result.refusal
     written = parse(result.text).commands[-1]
     assert written.words["I"] == pytest.approx(10.0, abs=1e-6)
+
+
+# --------------------------------------------------------------------------- plunge feed
+
+PLUNGE_PROGRAM = (
+    "G21 G90 G17 G94 G54\nS8000 M3\nG0 X0 Y0 Z10\nG1 X10 F1200\n"
+    "G1 Z-5\nG0 Z5\nG1 Z-6\nG1 X20\nM30\n"
+)
+
+
+@pytest.fixture(scope="module")
+def plunge_profile(profile):
+    from dataclasses import replace
+
+    return replace(profile, limits=replace(profile.limits, max_plunge_feed=300.0))
+
+
+def test_limiting_a_plunge_gives_the_old_feed_back_to_the_next_cut(plunge_profile) -> None:
+    """F is modal: a fix that only lowered the plunge would also slow every cut after it."""
+    result = run("fix.limit-plunge-feed", PLUNGE_PROGRAM, plunge_profile, line=5)
+    assert changed_lines(result) == ["-G1 Z-5", "+G1 Z-5 F300", "-G1 X20", "+G1 X20 F1200"]
+
+    feeds = {c.ref.line_no: c.modal_snapshot.feed for c in parse(result.text).commands}
+    assert feeds[7] == 300.0, "the second plunge must inherit the limit, not the old feed"
+    assert feeds[8] == 1200.0
+    program = Program(parse(result.text).commands, plunge_profile)
+    load_builtin_checks()
+    assert "process.plunge-feed-too-high" not in {d.rule_id for d in verify(program)}
+
+
+def test_a_program_that_sets_its_own_feed_after_the_plunge_changes_one_line(plunge_profile) -> None:
+    text = "G21 G90 G17 G94 G54\nG0 X0 Y0 Z10\nG1 Z-5 F1200\nG1 X20 F900\nM30\n"
+    result = run("fix.limit-plunge-feed", text, plunge_profile, line=3)
+    assert changed_lines(result) == ["-G1 Z-5 F1200", "+G1 Z-5 F300"]
+
+
+def test_the_plunge_fix_writes_the_programs_own_units(plunge_profile) -> None:
+    """The limit is 300 mm/min. An inch program gets in/min, rounded down so the rule stays quiet."""
+    text = "G20 G90 G17 G94 G54\nG0 X0 Y0 Z1\nG1 X1 F50\nG1 Z-0.2\nG1 X2\nM30\n"
+    result = run("fix.limit-plunge-feed", text, plunge_profile, line=4)
+    # The two lines are adjacent, so the diff lists both removals before both additions.
+    assert changed_lines(result) == ["-G1 Z-0.2", "-G1 X2", "+G1 Z-0.2 F11.811023", "+G1 X2 F50"]
+    program = Program(parse(result.text).commands, plunge_profile)
+    load_builtin_checks()
+    assert "process.plunge-feed-too-high" not in {d.rule_id for d in verify(program)}
+
+
+def test_the_plunge_fix_refuses_without_a_limit_and_changes_nothing_without_an_offender(
+    profile, plunge_profile
+) -> None:
+    assert profile.limits.max_plunge_feed is None
+    assert run("fix.limit-plunge-feed", PLUNGE_PROGRAM, profile, line=5).refused
+    slow = PLUNGE_PROGRAM.replace("F1200", "F200")
+    assert run("fix.limit-plunge-feed", slow, plunge_profile, line=5).changed_nothing

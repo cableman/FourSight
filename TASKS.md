@@ -1674,7 +1674,8 @@ described was real and was reproduced deterministically against the *product*. I
 `MainWindow.closeEvent` now cancels and joins every worker `QThread` the window owns, and
 `test_main_window.py::test_a_carve_the_window_forgot_is_joined_on_close` drives the route.
 
-- **Owed from M6 — `Step.dwell` reaches no consumer in `sim/`** — `OPEN.md` § 5.
+- [x] **Owed from M6 — `Step.dwell` reached no consumer in `sim/`** — *done*. A dwell is a zero-length
+  segment with the dwell as its duration, so the timeline and playback include it.
 - [x] **Owed from M6 — `UNSUPPORTED_ONE_SHOT` (G10, G33, G38.x, G92) was diagnosed only** — *done in
   M16*. All four were drawn as if understood, and G10/G92 were worse than that: their axis words were
   consumed as a destination, so `sim` drew a feed line to an offset-table value and `verify` reported
@@ -1737,7 +1738,9 @@ reasoning; § Non-Goals now states explicitly which half is still deferred.
 
 - [x] **Owed from M7 — `process.feed-too-high` had the feed-mode blind spot T7.1 avoided** — *done*.
   The rule now judges G94 blocks only and skips G93 and G95, as `process.plunge-feed-too-high` does.
-- **Owed from M7 — neither new rule has a fix** — `OPEN.md` § 7.
+- [x] **Owed from M7 — neither new rule had a fix** — *done* for `process.plunge-feed-too-high`
+  (`fix.limit-plunge-feed`). `geometry.rapid-into-stock` gets none on purpose: its remedy is a
+  different toolpath, not a different number.
 
 ---
 
@@ -2331,7 +2334,7 @@ makes a profile look more configured than it is.
 ---
 
 **Project status: M0–M17 complete except T0.8/T0.9**, which need a clean Windows VM to launch the bundle on.
-Everything still owed — that gate, one defect and four owed items — is in **`OPEN.md`**.
+Everything still owed — that gate, one defect and two owed items — is in **`OPEN.md`**.
 
 ---
 

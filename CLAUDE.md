@@ -4,8 +4,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Current state
 
-**M0–M17 are complete.** `src/`, `tests/` and `pyproject.toml` all exist; the suite is **1875 tests**
-and **runs in one process**: `.venv/bin/pytest -q` is green (1874 passed + 1 skipped, ~26 s).
+**M0–M17 are complete.** `src/`, `tests/` and `pyproject.toml` all exist; the suite is **1880 tests**
+and **runs in one process**: `.venv/bin/pytest -q` is green (1879 passed + 1 skipped, ~26 s).
 CI ran green on Ubuntu and Windows for py3.11 and py3.12 through M5; **the M6 matrix has still not been
 run**, though the reason it was expected to fail no longer holds.
 
@@ -21,7 +21,7 @@ window had forgotten was never joined, so quitting destroyed a running thread �
 `QThread` child, not only `_loader` and `_carver`. A window that is garbage-collected **without**
 `close()` is still not joined, so a test that builds its own window must let its workers finish.
 
-**`OPEN.md` is the list of everything still owed** — one gate, one defect and four owed items — and it
+**`OPEN.md` is the list of everything still owed** — one gate, one defect and two owed items — and it
 is the *only* live record of each: `TASKS.md` points at it rather than restating status. Read it before
 picking up work, and put anything newly found there first. One of its items binds on daily work:
 

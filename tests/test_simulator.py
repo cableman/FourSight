@@ -496,3 +496,16 @@ def test_cutter_compensation_outranks_spindle_sync(profile) -> None:
     sim = run(PREAMBLE + "G41 D1\nG33 X20 K1.0\nG1 X30 F600\nG40\n", profile)
     covering = [span.reason for span in sim.spans if span.contains(6)]
     assert covering and all("compensation" in reason for reason in covering), covering
+
+
+def test_a_dwell_holds_the_tool_in_place_for_its_time(profile) -> None:
+    """G4 has no geometry, so its time needs a zero-length segment or playback skips it."""
+    sim = run(PREAMBLE + "G1 X10 F600\nG4 P2.5\nG1 X20\n", profile)
+    (index,) = np.flatnonzero(sim.store.line == 6)
+    start, end = sim.store.lin[index]
+
+    assert np.array_equal(start, end)
+    assert np.array_equal(start, sim.store.lin[index - 1, 1]), "the dwell is not where the tool is"
+    assert sim.store.duration[index] == 2.5
+    without = run(PREAMBLE + "G1 X10 F600\nG1 X20\n", profile)
+    assert sim.duration == pytest.approx(without.duration + 2.5)

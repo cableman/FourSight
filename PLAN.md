@@ -381,7 +381,11 @@ resolved differently on purpose:**
   motion-affecting and uninterpreted, i.e. `unsupported`.
 
 G4 dwell is carried through in **seconds**, converted from the P word's units per `[dialect].dwell_units`; the `P > 60` ms/s-confusion warning stays the
-verifier's call, not the stepper's.
+verifier's call, not the stepper's. The simulator puts the dwell on a **zero-length `FEED` segment** at
+the current machine position, with the dwell as its duration. That is what makes the timeline include
+the time, playback pause there and the editor show the G4 line. The duration does not go through
+`sim/timing.py`, because a dwell has no distance and no rate. A dwell with no established position, or
+inside a suppressed span, is not timed.
 
 ### Segment store implementation (T2.1)
 
@@ -1184,6 +1188,9 @@ by CI's `.[dev]`-only job and by a subprocess test.
 - [ ] Normalize formatting: whitespace, case
 - [ ] Strip/renumber N-words — **off by default.** Operators use N-numbers to restart mid-program and some dialects use them as jump targets; renumbering is destructive in ways that are not visible in the diff.
 - [ ] Append M30 if missing
+- [ ] Limit plunge feed — sets F on a straight-down plunge to `limits.max_plunge_feed` and **restores
+  the previous feed on the next cutting move**, because F is modal and the plunge alone would slow
+  every cut after it. The written value is rounded down, so the fixed line cannot exceed the limit.
 
 Fixes never write to the original file; they modify the editor buffer and the user saves explicitly.
 That sentence constrains the *fix*, not the user. `File → Save` writes the buffer over the loaded path,
@@ -1385,7 +1392,7 @@ The shape that makes the M7 check work for the 4-axis programs it was written fo
 ### M5 — Fix Engine and Packaging
 
 `fix/differ.py` generates and applies unified diffs, `fix/engine.py` holds the contract and the registry,
-`fix/fixes.py` the eight transforms. All Qt-free; `gui/diff_dialog.py` is the review UI.
+`fix/fixes.py` the nine transforms. All Qt-free; `gui/diff_dialog.py` is the review UI.
 
 **The one-fix contract is arithmetic, not caution.** A fix that inserts or removes a line shifts every line
 number after it, so every `Diagnostic.line` and every `SegmentStore.line` entry is stale the instant it

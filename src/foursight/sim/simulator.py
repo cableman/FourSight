@@ -151,7 +151,13 @@ def simulate(
     total = len(commands)
 
     for index, command in enumerate(commands):
-        run.step(state.apply(command), command, position_lost=state.position_lost)
+        step = state.apply(command)
+        run.step(
+            step,
+            command,
+            position_lost=state.position_lost,
+            dwell_at=state.machine_position(command)[0] if step.dwell > 0.0 else None,
+        )
         if (index + 1) % progress_interval == 0:
             if cancelled is not None and cancelled():
                 raise SimulationCancelled(f"cancelled after {index + 1:,} of {total:,} blocks")
@@ -189,7 +195,14 @@ class _Run:
     #: One-entry rate cache: (modal snapshot, rapid, rates). See `_rates`.
     _rates_cache: tuple[object, bool, Rates] | None = None
 
-    def step(self, step: Step, command: Command, *, position_lost: bool = False) -> None:
+    def step(
+        self,
+        step: Step,
+        command: Command,
+        *,
+        position_lost: bool = False,
+        dwell_at: Position | None = None,
+    ) -> None:
         line = command.ref.line_no
         if step.tool_length_unmodelled:
             self.notes.add(
@@ -204,8 +217,27 @@ class _Run:
         if step.undrawable is not None:
             self._one_line_span(line, step.undrawable, drawn=False)
             return
+        if dwell_at is not None:
+            self._dwell(step.dwell, dwell_at, line)
         for move in step.moves:
             self._emit(move, command, line, position_lost=position_lost)
+
+    def _dwell(self, seconds: float, at: Position, line: int) -> None:
+        """G4: the tool holds station, so its time goes on a zero-length segment at that point.
+
+        A segment of its own is what makes playback pause there and the editor show the G4 line. Time
+        added to a neighbouring move would make that move look slower than its feed. The duration does
+        not go through `sim/timing.py`: a dwell has no distance and no rate.
+
+        A dwell with no established position, or inside a suppressed span, has no point to hold at and
+        is not timed.
+        """
+        point = _xyz(at)
+        if point is None:
+            return
+        rotation = at.a or 0.0
+        self.builder.add_segment(point, point, Kind.FEED, line, rotation, rotation, seconds)
+        self._emitted_since_span = True
 
     # ------------------------------------------------------------------ spans
 

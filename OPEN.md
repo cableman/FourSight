@@ -14,9 +14,7 @@ Project status: **M0–M17 complete except T0.8/T0.9.**
 | # | Item | Kind | Blocked by |
 |---|---|---|---|
 | [1](#1-the-windows-bundle-has-never-been-launched-t08--t09) | Windows bundle never launched | gate | a clean Windows VM |
-| [5](#5-stepdwell-reaches-no-consumer) | `Step.dwell` reaches no consumer | owed | — |
 | [6](#6-the-plunge-check-is-still-z-only) | Plunge check is Z-only on rotary jobs | owed | a design answer |
-| [7](#7-neither-m7-rule-has-a-fix) | Neither M7 rule has a fix | owed | — |
 | [9](#9-axestype-is-not-editable-so-axesb-is-invisible) | `[axes.*].type` not editable | owed | 5-axis is post-v1 |
 | [11](#11-profilesrotarytoml-asserts-a-controller-setting-the-controllers-own-file-denies) | `rotary.toml`'s `short_rotate` is contradicted by the machine's XML | defect | — |
 
@@ -52,14 +50,6 @@ in `PLAN.md` and applied to `scripts/build.py`; D2 ticked; T0.9's gate closed.
 
 ## Owed
 
-### 5. `Step.dwell` reaches no consumer
-
-The value is computed, converted and tested, and **the timeline does not include dwell time**. So M6's
-dwell-units change is correct and currently unobservable outside tests, and playback skips dwells instantly.
-
-Worth closing when the timeline is next touched.
-*TASKS.md § M6, owed.*
-
 ### 6. The plunge check is still Z-only
 
 On a rotary job the "plunge" into a bar is **radial**, and for a tool working the side of a blank that can
@@ -71,16 +61,6 @@ rather than guessed at.
 
 **Needs a decision before it needs code.**
 *TASKS.md § M9, owed.*
-
-### 7. Neither M7 rule has a fix
-
-`process.plunge-feed-too-high` has an obvious one — rewrite the `F` on the plunge block — and it would be
-**the first fix keyed to a rule whose diagnostic spans two lines**: the plunge, and wherever the inherited
-`F` was set. Worth doing deliberately rather than as an afterthought.
-
-`geometry.rapid-into-stock` has no fix and arguably should not: the remedy is a different toolpath, not a
-different number.
-*TASKS.md § M7, owed.*
 
 ### 9. `[axes.*].type` is not editable, so `[axes.b]` is invisible
 

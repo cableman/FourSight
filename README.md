@@ -145,7 +145,7 @@ The toolpath and the solid are **independent** toggles. Lines over a solid is th
 
 ![Reviewing a fix before applying it](docs/images/diff-preview.png)
 
-There are eight fixes. Every one is previewed as a unified diff and applied only on confirmation, and
+There are nine fixes. Every one is previewed as a unified diff and applied only on confirmation, and
 applied to the **editor buffer** — a fix never writes your file on disk. `File → Save` (Ctrl+S) writes
 the buffer over the loaded file, and `Save as…` writes a new one. Both keep the line endings, the
 encoding and the BOM of the file. The title shows `*` while changes are unsaved, and FourSight asks
@@ -391,7 +391,7 @@ mirrored wrap.
 
 ## Status
 
-M0–M17 complete. **`OPEN.md` lists everything still owed** — one gate, one defect and four owed items,
+M0–M17 complete. **`OPEN.md` lists everything still owed** — one gate, one defect and two owed items,
 each with its evidence and what closing it takes. The gaps that are deliberate design decisions rather
 than debt, all reasoned out in `PLAN.md`:
 

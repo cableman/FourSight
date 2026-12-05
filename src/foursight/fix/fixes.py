@@ -26,6 +26,8 @@ from foursight.fix.engine import Fix, FixContext, FixResult, refuse, register_fi
 from foursight.machine.state import walk
 from foursight.parser.resolver import parse
 from foursight.verify.checks.geometry import arc_geometry
+from foursight.verify.checks.process import UNITS_PER_MINUTE, _descends_alone, _plunge_feed
+from foursight.verify.report import INCH_TO_MM
 
 #: How far past `tolerance.arc_radius_mismatch` a fix will still act. PLAN.md § Fix Engine.
 ARC_REFUSAL_FACTOR = 10.0
@@ -394,6 +396,71 @@ def inject_feed_rate(context: FixContext) -> FixResult:
     )
 
 
+def limit_plunge_feed(context: FixContext) -> FixResult:
+    """Set F on a straight-down plunge to `limits.max_plunge_feed`, and give the old feed back after it.
+
+    **Two lines change, and the second is the point.** F is modal, so a lower F on the plunge alone
+    would also slow every cut after it. The feed that was in force is therefore written on the next
+    cutting move that is not itself a plunge, unless the program sets an F of its own first. A later
+    plunge that inherited the old feed now inherits the limit.
+
+    The plunge is the one on `context.line`, or the first offender when that line is not one. What a
+    plunge is comes from `process.plunge-feed-too-high` itself, so the fix and the rule cannot disagree.
+    """
+    fix_id = "fix.limit-plunge-feed"
+    limit = context.profile.limits.max_plunge_feed
+    if limit is None:
+        return refuse(
+            fix_id,
+            "the machine profile sets no limits.max_plunge_feed, so there is no value to write",
+        )
+    result = parse(
+        context.text, block_delete=context.block_delete, dialect=context.profile.parser_dialect
+    )
+    steps = list(walk(result.commands))
+    offenders = [
+        index
+        for index, step in enumerate(steps)
+        if (feed := _plunge_feed(*step)) is not None and feed > limit
+    ]
+    if not offenders:
+        return FixResult(
+            fix_id=fix_id, text=context.text, diff="", note="no plunge exceeds the plunge limit"
+        )
+    at = next((i for i in offenders if steps[i][0].ref.line_no == context.line), offenders[0])
+    plunge = steps[at][0]
+    # Words are mm inside the parser; the text is in the program's own units.
+    scale = INCH_TO_MM if plunge.modal_snapshot.units == "inch" else 1.0
+    # Rounded *down* to the six decimals the text keeps. Rounded to nearest, 300 mm/min becomes
+    # 11.811024 in/min, which is above the limit, and the rule reports the fixed line again.
+    target = math.floor(limit / scale * 1e6) / 1e6
+    lines = _lines(context.text)
+    lines[plunge.ref.line_no - 1] = _set_word(lines[plunge.ref.line_no - 1], "F", target)
+    note = f"F{_format_number(target)} at line {plunge.ref.line_no}"
+    restore = _feed_restore_line(steps[at + 1 :])
+    if restore is not None:
+        previous = float(plunge.modal_snapshot.feed) / scale
+        lines[restore - 1] = _set_word(lines[restore - 1], "F", previous)
+        note += f"; F{_format_number(previous)} restored at line {restore}"
+    return succeeded(fix_id, context, _rejoin(lines, context.text), note=note)
+
+
+def _feed_restore_line(later) -> int | None:
+    """The line of the first cutting move after a plunge that would inherit its feed, or None.
+
+    None when the program sets an F or leaves G94 first: there is then nothing to give back.
+    """
+    for command, before, after in later:
+        if "F" in command.words or command.modal_snapshot.feed_mode != UNITS_PER_MINUTE:
+            return None
+        moves = any(before.get(letter) != after.get(letter) for letter in ("X", "Y", "Z", "A"))
+        # A full circle ends where it starts, so an arc counts whether or not the position changed.
+        cuts = command.motion in _ARC_MOTIONS or (command.motion == "1" and moves)
+        if cuts and not _descends_alone(before, after):
+            return command.ref.line_no
+    return None
+
+
 def append_program_end(context: FixContext) -> FixResult:
     """Append `M30` if the program does not end."""
     fix_id = "fix.append-program-end"
@@ -514,6 +581,17 @@ register_fix(
         transform=inject_feed_rate,
         needs_parameter=True,
         parameter_prompt="feed rate in units per minute",
+    )
+)
+register_fix(
+    Fix(
+        fix_id="fix.limit-plunge-feed",
+        title="Limit plunge feed",
+        description=(
+            "Set F on a straight-down plunge to limits.max_plunge_feed, and restore the previous "
+            "feed on the next cutting move."
+        ),
+        transform=limit_plunge_feed,
     )
 )
 register_fix(
