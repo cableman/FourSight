@@ -8,7 +8,7 @@ build-backend = "setuptools.build_meta"
 name = "foursight-cnc"
 version = "0.1.0"
 description = "4-axis CNC G-code previewer and verifier"
-requires-python = ">=3.11"
+requires-python = ">=3.14"
 authors = [{ name = "Jesper Kristensen", email = "jeskr@aarhus.dk" }]
 dependencies = ["numpy>=1.26"]
 

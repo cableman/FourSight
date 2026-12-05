@@ -39,8 +39,8 @@ a distribution's `python3` is often older than you assume:
 .venv/bin/python --version
 ```
 
-If that reports 3.10, delete `.venv` and create it with an explicit interpreter
-(`/usr/bin/python3.12 -m venv .venv`, or whatever your system calls it).
+If that reports 3.10, delete `.venv` and let [uv](https://docs.astral.sh/uv/) install a newer Python
+(`uv venv --python 3.12 --seed .venv`), then run the `pip install` line again.
 
 ## Use
 

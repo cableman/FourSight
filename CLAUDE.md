@@ -54,10 +54,10 @@ for anything it does not cover. When a change alters the design (new dependency,
 
 The venv runs **CPython 3.12.10**. `PLAN.md` requires 3.11+ (`tomllib` is stdlib only from 3.11), and bare `python3` on this machine is **3.10** — so never bootstrap with plain `python3`. The system's `/usr/bin/python3.11` is `3.11.0rc1`, a release candidate, and is **actively broken for this purpose**: `python3.11 -m venv` fails in `ensurepip`, so the venv is created without pip and nothing can be installed into it. Verified, not assumed. Do not reach for it.
 
-If `.venv/` does not exist, create it before doing anything else, using an explicit 3.11+ interpreter. A uv-managed CPython 3.12.10 is already cached locally at `~/.local/share/uv/python/cpython-3.12.10-linux-x86_64-gnu/bin/python3.12`:
+If `.venv/` does not exist, create it before doing anything else. Let `uv` install the interpreter: it downloads CPython 3.12 if no copy is cached, and `--seed` puts `pip` in the venv:
 
 ```bash
-~/.local/share/uv/python/cpython-3.12.10-linux-x86_64-gnu/bin/python3.12 -m venv .venv
+uv venv --python 3.12 --seed .venv
 .venv/bin/pip install -e ".[dev]"
 ```
 
