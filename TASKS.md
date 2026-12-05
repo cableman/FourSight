@@ -1670,8 +1670,9 @@ The data model is already 4-axis-shaped, so this milestone is the transform itse
 pre-existing golden byte-identical. The one-process segfault recorded here is **closed**: it stopped
 reproducing (twelve one-process runs, two revisions, `offscreen` and `xcb`, `PYTHONMALLOC=malloc`, forced
 per-test collection), and the suite is run with plain `pytest -q` again. The thread-lifetime hazard it
-described is real, was reproduced deterministically against the *product* while investigating, and is now
-`OPEN.md` § 4.
+described was real and was reproduced deterministically against the *product*. It is **fixed**:
+`MainWindow.closeEvent` now cancels and joins every worker `QThread` the window owns, and
+`test_main_window.py::test_a_carve_the_window_forgot_is_joined_on_close` drives the route.
 
 - **Owed from M6 — `Step.dwell` reaches no consumer in `sim/`** — `OPEN.md` § 5.
 - [x] **Owed from M6 — `UNSUPPORTED_ONE_SHOT` (G10, G33, G38.x, G92) was diagnosed only** — *done in
@@ -1734,8 +1735,8 @@ reasoning; § Non-Goals now states explicitly which half is still deferred.
       `src/foursight/profiles/default_4axis.toml`, `tests/test_checks_geometry.py`,
       `tests/test_checks_interpolated.py`, `tests/test_profile.py`
 
-- **Owed from M7 — `process.feed-too-high` has the feed-mode blind spot T7.1 avoided** —
-  `OPEN.md` § 3.
+- [x] **Owed from M7 — `process.feed-too-high` had the feed-mode blind spot T7.1 avoided** — *done*.
+  The rule now judges G94 blocks only and skips G93 and G95, as `process.plunge-feed-too-high` does.
 - **Owed from M7 — neither new rule has a fix** — `OPEN.md` § 7.
 
 ---
@@ -2287,7 +2288,7 @@ someone's machine by 25.4.
       the existing `Apply` validates and `Revert` discards — one path to a live profile, and an import
       the loader would refuse cannot take effect. Needs `ProfileDialog.propose(edits)` and a `_Row`
       method that sets a value and ticks the row's "set" box. The read is a 153 KB regex scan, so the
-      dialog is modal and synchronous; no worker thread, and nothing for `OPEN.md` § 4 to forget.
+      dialog is modal and synchronous; no worker thread, and nothing for the window to join on close.
       **Done when:** importing `Rotary.xml` leaves the form dirty with exactly the mapped rows changed,
       `Apply` yields a profile carrying the T17.2 values, `Revert` restores the form, and a cancelled
       import changes nothing.
@@ -2329,7 +2330,7 @@ makes a profile look more configured than it is.
 ---
 
 **Project status: M0–M17 complete except T0.8/T0.9**, which need a clean Windows VM to launch the bundle on.
-Everything still owed — that gate, four defects and six owed items — is in **`OPEN.md`**.
+Everything still owed — that gate, one defect and six owed items — is in **`OPEN.md`**.
 
 ---
 

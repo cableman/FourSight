@@ -134,7 +134,11 @@ class NoFeedRate(Rule):
 @register_rule
 class FeedTooHigh(Rule):
     """F beyond the machine's maximum. Reported per offending F word, since each is a distinct
-    programming decision the user has to change."""
+    programming decision the user has to change.
+
+    Judged under G94 only. Under G93 F is 1/minutes and under G95 it is mm/rev, and neither compares
+    to a mm/min ceiling, so those blocks are skipped — the same treatment as
+    `process.plunge-feed-too-high`."""
 
     rule_id = "process.feed-too-high"
     description = "Feed rate exceeds limits.max_feed"
@@ -146,7 +150,11 @@ class FeedTooHigh(Rule):
             return
         for command in program.commands:
             feed = command.words.get("F")
-            if feed is not None and feed > limit:
+            if (
+                feed is not None
+                and feed > limit
+                and command.modal_snapshot.feed_mode == UNITS_PER_MINUTE
+            ):
                 units = command.modal_snapshot.units
                 yield Diagnostic(
                     rule_id=self.rule_id,

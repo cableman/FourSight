@@ -71,6 +71,13 @@ def test_feed_too_high_reports_each_offending_f(profile) -> None:
     assert "3000 mm/min" in found[0].message
 
 
+@pytest.mark.parametrize("feed_mode", ["93", "95"])
+def test_feed_too_high_is_silent_where_f_is_not_a_rate_per_minute(profile, feed_mode: str) -> None:
+    """Under G93 a legitimate `F1000` is a 0.06 s block, not 1000 mm/min."""
+    text = f"G21 G90 G17 G{feed_mode} G54\nS8000 M3\nG1 X10 F9000\nM30\n"
+    assert not of(diagnose(text, profile), "process.feed-too-high")
+
+
 def test_spindle_too_high(profile) -> None:
     body = "S30000\nG1 X10 F100\n"
     found = only(check("G21 G90 G54\nM3\n" + body + "M30\n", profile), "process.spindle-too-high")

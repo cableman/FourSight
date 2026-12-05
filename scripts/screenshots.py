@@ -94,10 +94,6 @@ def main() -> int:
 
     rotary_text = (REPO / "profiles" / "rotary.toml").read_text(encoding="utf-8")
     window._profile_dialog = None
-    # Cleared first: applying a profile under a live `Part coordinates` raises out of
-    # `_on_part_coordinates_toggled`, because the reload clears the toggle before the timeline has
-    # caught up with the new store. Steered around here rather than papered over — it is a real defect.
-    window.part_coordinates_action.setChecked(False)
     window._on_profile_applied(ProfileDocument.from_text(rotary_text))
     settle(window)
     groove = REPO / "build" / "groove-demo.nc"

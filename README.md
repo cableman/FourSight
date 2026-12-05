@@ -375,8 +375,8 @@ DISPLAY=:0 .venv/bin/python scripts/screenshots.py         # regenerate the imag
 The suite once segfaulted in one process at `test_editor.py::test_loading_a_program_shows_the_parsed_text`
 and had to be run in two parts. It no longer reproduces — twelve one-process runs across two revisions,
 two Qt platforms, `PYTHONMALLOC=malloc` and forced per-test collection are all green — so the split is
-gone. The hazard behind it is real and is tracked as `OPEN.md` § 4: a worker `QThread` the window has
-forgotten is destroyed while still running, which aborts the process.
+gone. The hazard behind it was real: a worker `QThread` the window had forgotten was destroyed while still
+running, which aborted the process on quit. The window now joins every worker before it closes.
 
 `PLAN.md` is the design record and owns every architectural decision, with the reasoning for each.
 `TASKS.md` is the execution log. When the two disagree, PLAN.md wins.
@@ -389,7 +389,7 @@ mirrored wrap.
 
 ## Status
 
-M0–M17 complete. **`OPEN.md` lists everything still owed** — one gate, four defects and six owed items,
+M0–M17 complete. **`OPEN.md` lists everything still owed** — one gate, one defect and six owed items,
 each with its evidence and what closing it takes. The gaps that are deliberate design decisions rather
 than debt, all reasoned out in `PLAN.md`:
 
@@ -403,6 +403,5 @@ than debt, all reasoned out in `PLAN.md`:
 - **No cutter-compensation geometry.** The programmed centreline is drawn and marked unverified, and it is
   not carved.
 
-Two of `OPEN.md`'s items are worth knowing before you rely on a build: **Windows bundles have never been
-launched on a clean VM** (they are built in CI, and `--windowed` has never been exercised), and **applying a
-machine profile while `Part coordinates` is on** raises out of the toggle handler — switch it off first.
+One of `OPEN.md`'s items is worth knowing before you rely on a build: **Windows bundles have never been
+launched on a clean VM** (they are built in CI, and `--windowed` has never been exercised).

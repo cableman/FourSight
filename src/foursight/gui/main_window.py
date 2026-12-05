@@ -20,7 +20,7 @@ through the wait, a failure, or a cancellation.
 from contextlib import contextmanager
 from pathlib import Path
 
-from PySide6.QtCore import QDeadlineTimer, QEventLoop, Qt
+from PySide6.QtCore import QDeadlineTimer, QEventLoop, Qt, QThread
 from PySide6.QtGui import QAction, QKeySequence
 from PySide6.QtWidgets import (
     QApplication,
@@ -439,6 +439,9 @@ class MainWindow(QMainWindow):
         # removal — not a re-read of the file. Anything else and the line numbers in the gutter could
         # disagree with the ones in `SourceRef`, which is what T3.2 and T3.4 sync on.
         self.selection = None
+        # The timeline goes first. Clearing the toggle below redraws the marker from the timeline and the
+        # new store, and `marker_point` refuses a timeline that still describes the previous program.
+        self.timeline.set_simulation(program.simulation)
         # The transform belongs to the previous store, so the toggle resets rather than silently
         # displaying the new program untransformed while the menu still shows it checked.
         self.part_coordinates_action.setChecked(False)
@@ -450,7 +453,6 @@ class MainWindow(QMainWindow):
         # "Checking…" rather than an empty list: an empty diagnostics panel reads as "no problems found",
         # which is a claim we have not made yet at this point.
         self.diagnostics.set_pending()
-        self.timeline.set_simulation(program.simulation)
         # Only rewrite the pane when the text actually differs. Re-setting identical text after a
         # buffer reload would reset the cursor and scroll position on every applied fix.
         if self.editor.toPlainText() != program.loaded.text:
@@ -486,22 +488,26 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(f"Could not open {path.name} — still showing {kept}")
 
     def closeEvent(self, event) -> None:
-        """Stop a running load before the window goes away.
+        """Stop and join every worker thread before the window goes away.
 
         A QThread outliving its parent widget is how a clean exit turns into a crash on shutdown: the
         worker would emit into a deleted receiver. `wait` is bounded because the worker only notices
         cancellation on its next progress tick.
+
+        The loop asks Qt for the threads instead of reading `_loader` and `_carver`. Those two fields
+        name only the *current* worker, and three routes forget a worker that is still running: a
+        superseded load, a solid switched off during the carve, and a carve replaced by a newer one.
+        Each worker has the window as its parent, so `findChildren` sees all of them.
         """
-        if self._loader is not None:
-            loader, self._loader = self._loader, None
-            loader.cancel()
-            loader.wait(5000)
-        if self._carver is not None:
-            # No `cancel` to call: the carve is a handful of vectorised passes with no progress ticks to
-            # notice a request at. Waiting is the whole mechanism, and it is short — the erosion is
-            # bounded by grid size, not by program size.
-            carver, self._carver = self._carver, None
-            carver.wait(5000)
+        self._loader = self._carver = None
+        workers = self.findChildren(QThread)
+        for worker in workers:
+            # Only the loaders have `cancel`. The carve is a handful of vectorised passes with no
+            # progress ticks to notice a request at, so waiting is the whole mechanism for it.
+            if isinstance(worker, ProgramLoader):
+                worker.cancel()
+        for worker in workers:
+            worker.wait(5000)
         super().closeEvent(event)
 
     # ------------------------------------------------------------------ editor -> viewport (T3.2)

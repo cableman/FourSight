@@ -4,8 +4,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Current state
 
-**M0–M17 are complete.** `src/`, `tests/` and `pyproject.toml` all exist; the suite is **1862 tests**
-and **runs in one process**: `.venv/bin/pytest -q` is green (1861 passed + 1 skipped, ~38 s).
+**M0–M17 are complete.** `src/`, `tests/` and `pyproject.toml` all exist; the suite is **1866 tests**
+and **runs in one process**: `.venv/bin/pytest -q` is green (1865 passed + 1 skipped, ~27 s).
 CI ran green on Ubuntu and Windows for py3.11 and py3.12 through M5; **the M6 matrix has still not been
 run**, though the reason it was expected to fail no longer holds.
 
@@ -15,14 +15,13 @@ in twelve one-process runs across two revisions (pre- and post-M16), under both 
 under `PYTHONMALLOC=malloc`, and with `gc.set_threshold(200, 5, 5)` plus a forced collection after every
 test. Run `.venv/bin/pytest -q`.
 
-What that investigation *did* find is live and is now `OPEN.md` § 4: a worker `QThread` the window has
-forgotten is never joined, so destroying the window kills a running thread —
-`QThread: Destroyed while thread is still running`, `SIGABRT`, reproducible 3/3 in two seconds by
-switching the solid view off mid-carve and quitting. It is a **shipping** crash, not a harness one, and the
-same shape (a `MainWindow` collected while its `ProgramLoader` parses) reproduces the exact stack the old
-segfault report recorded.
+What that investigation *did* find was a **shipping** crash, and it is fixed: a worker `QThread` the
+window had forgotten was never joined, so quitting destroyed a running thread —
+`QThread: Destroyed while thread is still running`, `SIGABRT`. `MainWindow.closeEvent` now joins every
+`QThread` child, not only `_loader` and `_carver`. A window that is garbage-collected **without**
+`close()` is still not joined, so a test that builds its own window must let its workers finish.
 
-**`OPEN.md` is the list of everything still owed** — one gate, four defects and six owed items — and it
+**`OPEN.md` is the list of everything still owed** — one gate, one defect and six owed items — and it
 is the *only* live record of each: `TASKS.md` points at it rather than restating status. Read it before
 picking up work, and put anything newly found there first. One of its items binds on daily work:
 

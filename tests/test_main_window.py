@@ -900,6 +900,28 @@ def test_a_changed_rotary_mount_cannot_leave_a_stale_part_transform(window) -> N
     assert window.program.simulation.store.lin_part is None
 
 
+def test_applying_a_profile_under_part_coordinates_does_not_raise(
+    window, tmp_path, monkeypatch
+) -> None:
+    """Qt swallows an exception raised in a slot, so `sys.excepthook` is the only witness."""
+    import sys
+
+    raised = []
+    monkeypatch.setattr(sys, "excepthook", lambda *error: raised.append(error[1]))
+    path = write_program(tmp_path, "G21 G90 G94\nG0 Y25 Z0\nG1 X40 A180 F600\nM30\n")
+    assert window.open_file_and_wait(path)
+    window.part_coordinates_action.setChecked(True)
+    before = len(window.program.simulation.store.line)
+
+    dialog = window.show_profile_dialog()
+    dialog.applied.emit(dialog.document.apply([_edit("tolerance", "rotary_chord", 0.5)]))
+    _settle(window)
+
+    assert len(window.program.simulation.store.line) != before, "the segment count did not change"
+    assert raised == []
+    assert window.part_coordinates_action.isChecked() is False
+
+
 def test_the_window_prefers_the_document_it_was_given(qt_app, profile) -> None:
     """`app.py` folds any --dialect override into the document, so the window must not re-read the
     file and quietly drop it."""
@@ -1298,6 +1320,26 @@ def test_loading_another_program_resets_the_solid_toggle(window, tmp_path, profi
     window.open_file_and_wait(FIXTURES / "baseline_4axis.nc")
     assert window.solid_action.isChecked() is False
     assert window.viewport.solid_field is None
+
+
+def test_a_carve_the_window_forgot_is_joined_on_close(
+    window, tmp_path, profile, monkeypatch
+) -> None:
+    """OPEN.md § 4: destroying the window with a forgotten carve still running aborts the process."""
+    import time
+
+    from PySide6.QtCore import QThread
+
+    monkeypatch.setattr("foursight.sim.solid.carve", lambda *a, **k: time.sleep(0.3))
+    window.profile = carveable_profile(profile)
+    window.open_file_and_wait(write_program(tmp_path, SOLID_PROGRAM))
+
+    window.solid_action.setChecked(True)
+    window.solid_action.setChecked(False)  # while it is still carving
+    assert window._carver is None, "the window still holds the carver; the test proves nothing"
+    window.close()
+
+    assert all(thread.isFinished() for thread in window.findChildren(QThread))
 
 
 def test_a_box_carve_forces_machine_coordinates(window, tmp_path, profile) -> None:
