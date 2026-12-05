@@ -37,7 +37,7 @@ from PySide6.QtWidgets import (
 )
 
 from foursight.fileio.loader import LoadedFile, to_bytes
-from foursight.fix.engine import FixContext, FixHistory, apply_fix, get_fix, load_builtin_fixes
+from foursight.fix.engine import FixContext, apply_fix, get_fix, registered_fixes
 from foursight.gui.background import BufferLoader, ProgramLoader, SolidCarver
 from foursight.gui.diagnostics_panel import DiagnosticsPanel
 from foursight.gui.diff_dialog import DiffDialog, RefusalDialog
@@ -93,7 +93,7 @@ class MainWindow(QMainWindow):
         self._loader: ProgramLoader | None = None
         self._loading_path: Path | None = None
         self.selection: LineSelection | None = None
-        self.fix_history = FixHistory()
+        self.fix_history: list[tuple[str, str]] = []  # (fix_id, text before it)
         #: The carve currently in flight, or None. Compared by identity when a result arrives, so a
         #: superseded carve — the user switched frames, loaded another file, or turned the solid off —
         #: lands nowhere instead of drawing the previous program's surface.
@@ -207,7 +207,7 @@ class MainWindow(QMainWindow):
 
         fix_menu = self.menuBar().addMenu("Fi&x")
         self.fix_actions: dict[str, QAction] = {}
-        for fix_id, fix in sorted(load_builtin_fixes().items(), key=lambda item: item[1].title):
+        for fix_id, fix in sorted(registered_fixes().items(), key=lambda item: item[1].title):
             # A destructive fix is present but must never be the easy default: no shortcut, and the title
             # says so. PLAN.md keeps N-word stripping off by default for reasons the diff cannot show.
             label = f"{fix.title}…" if fix.needs_parameter else fix.title
@@ -710,7 +710,7 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage(f"{fix.title}: cancelled")
             return False
 
-        self.fix_history.record(fix_id, text)
+        self.fix_history.append((fix_id, text))
         self.undo_fix_action.setEnabled(True)
         self._reload_from_buffer(result.text, f"{fix.title} applied")
         return True
@@ -721,11 +721,10 @@ class MainWindow(QMainWindow):
         Snapshots, not reversed diffs — reversing a diff is exactly the rebasing the one-fix contract
         forbids, and a snapshot cannot be applied to the wrong place.
         """
-        entry = self.fix_history.undo()
-        if entry is None:
+        if not self.fix_history:
             return
-        fix_id, previous = entry
-        self.undo_fix_action.setEnabled(self.fix_history.depth > 0)
+        fix_id, previous = self.fix_history.pop()
+        self.undo_fix_action.setEnabled(bool(self.fix_history))
         fix = get_fix(fix_id)
         self._reload_from_buffer(previous, f"undid {fix.title if fix else fix_id}")
 

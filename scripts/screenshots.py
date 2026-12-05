@@ -108,10 +108,9 @@ def main() -> int:
     capture(window, "solid-view", app)
 
     # 4. The diff preview for a fix.
-    from foursight.fix.engine import FixContext, apply_fix, get_fix, load_builtin_fixes
+    from foursight.fix.engine import FixContext, apply_fix, get_fix
     from foursight.gui.diff_dialog import DiffDialog
 
-    load_builtin_fixes()
     text = "G1 X10 F600\nG1 X20\n"
     result = apply_fix("fix.add-safety-preamble", FixContext(text=text, profile=profile))
     dialog = DiffDialog(get_fix("fix.add-safety-preamble"), result)

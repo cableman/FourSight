@@ -5,6 +5,8 @@ The individual checks arrive in T1.7–T1.9 and have their own tests against the
 
 import dataclasses
 import sys
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
@@ -13,6 +15,7 @@ from foursight.machine.profile import MachineProfile
 from foursight.parser.model import ParseError
 from foursight.parser.resolver import parse
 from foursight.verify import checks as checks_package
+from foursight.verify import rules
 from foursight.verify.report import (
     Diagnostic,
     Severity,
@@ -24,7 +27,6 @@ from foursight.verify.report import (
 from foursight.verify.rules import (
     Program,
     Rule,
-    isolated_registry,
     load_builtin_checks,
     register_rule,
     registered_rules,
@@ -161,6 +163,22 @@ def test_tiny_value_does_not_render_as_a_bare_minus() -> None:
 
 
 # --------------------------------------------------------------------------- registry
+
+
+@contextmanager
+def isolated_registry() -> Iterator[None]:
+    """Run with an empty registry, and restore the real one afterwards.
+
+    A plain `clear()` is a trap. The check modules are already imported, so their decorators do not
+    run again, and every later test would see an empty registry.
+    """
+    saved = dict(rules._REGISTRY)
+    rules._REGISTRY.clear()
+    try:
+        yield
+    finally:
+        rules._REGISTRY.clear()
+        rules._REGISTRY.update(saved)
 
 
 def test_register_and_list() -> None:
@@ -341,23 +359,6 @@ def test_program_carries_parse_errors_unconverted() -> None:
     program = make_program("G1 X#\n")
     assert program.parse_errors
     assert all(isinstance(error, ParseError) for error in program.parse_errors)
-
-
-def test_units_at_reports_the_units_in_force_at_that_command() -> None:
-    """A program may switch G20/G21 mid-file, so there is no single program-wide unit."""
-    program = make_program("G20 X1\nG21 X1\n")
-    assert program.units_at(0) == "inch"
-    assert program.units_at(1) == "mm"
-
-
-def test_units_at_is_safe_on_an_empty_program() -> None:
-    assert make_program("(only a comment)\n").units_at(0) == "mm"
-
-
-def test_units_at_clamps_out_of_range_indices() -> None:
-    program = make_program("G20 X1\n")
-    assert program.units_at(99) == "inch"
-    assert program.units_at(-5) == "inch"
 
 
 def test_program_is_frozen() -> None:

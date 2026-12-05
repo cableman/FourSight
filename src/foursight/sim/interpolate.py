@@ -51,11 +51,6 @@ class PlaneSpec:
     first_offset: str
     second_offset: str
 
-    @property
-    def axis_pair(self) -> frozenset[str]:
-        """The two in-plane axes, order discarded — for callers that only need distances."""
-        return frozenset({self.first, self.second})
-
 
 # The canonical mapping. `verify/checks/geometry.py` derives its (order-irrelevant) axis pair from
 # here rather than keeping a second table, because a duplicated direction-sensitive mapping is

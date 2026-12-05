@@ -227,11 +227,10 @@ def test_a_destructive_fix_gets_a_banner_not_a_footnote(qt_app) -> None:
     from PySide6.QtWidgets import QLabel
 
     from conftest import DEFAULT_PROFILE_PATH
-    from foursight.fix.engine import FixContext, apply_fix, get_fix, load_builtin_fixes
+    from foursight.fix.engine import FixContext, apply_fix, get_fix
     from foursight.gui.diff_dialog import DiffDialog
     from foursight.machine.profile import load_profile
 
-    load_builtin_fixes()
     profile = load_profile(DEFAULT_PROFILE_PATH)
     result = apply_fix(
         "fix.strip-line-numbers", FixContext(text="N10 G1 X10 F600\n", profile=profile)
@@ -247,11 +246,10 @@ def test_a_non_destructive_fix_gets_no_banner(qt_app) -> None:
     from PySide6.QtWidgets import QLabel
 
     from conftest import DEFAULT_PROFILE_PATH
-    from foursight.fix.engine import FixContext, apply_fix, get_fix, load_builtin_fixes
+    from foursight.fix.engine import FixContext, apply_fix, get_fix
     from foursight.gui.diff_dialog import DiffDialog
     from foursight.machine.profile import load_profile
 
-    load_builtin_fixes()
     result = apply_fix(
         "fix.append-program-end",
         FixContext(text="G1 X10 F600\n", profile=load_profile(DEFAULT_PROFILE_PATH)),
@@ -266,11 +264,10 @@ def test_a_refusal_dialog_offers_nothing_to_apply(qt_app) -> None:
     from PySide6.QtWidgets import QPushButton
 
     from conftest import DEFAULT_PROFILE_PATH
-    from foursight.fix.engine import FixContext, apply_fix, get_fix, load_builtin_fixes
+    from foursight.fix.engine import FixContext, apply_fix, get_fix
     from foursight.gui.diff_dialog import RefusalDialog
     from foursight.machine.profile import load_profile
 
-    load_builtin_fixes()
     result = apply_fix(
         "fix.recompute-arc-centre",
         FixContext(

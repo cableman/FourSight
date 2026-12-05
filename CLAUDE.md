@@ -4,8 +4,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Current state
 
-**M0–M17 are complete.** `src/`, `tests/` and `pyproject.toml` all exist; the suite is **1880 tests**
-and **runs in one process**: `.venv/bin/pytest -q` is green (1879 passed + 1 skipped, ~26 s).
+**M0–M17 are complete.** `src/`, `tests/` and `pyproject.toml` all exist; the suite is **1868 tests**
+and **runs in one process**: `.venv/bin/pytest -q` is green (1867 passed + 1 skipped, ~26 s).
 CI ran green on Ubuntu and Windows for py3.11 and py3.12 through M5; **the M6 matrix has still not been
 run**, though the reason it was expected to fail no longer holds.
 

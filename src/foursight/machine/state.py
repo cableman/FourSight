@@ -180,7 +180,6 @@ _TOOL_LENGTH_ON = frozenset({"43", "44"})
 _TOOL_LENGTH_OFF = "49"
 _RAPID_MOTIONS = frozenset({"0"})
 _ARC_MOTIONS = frozenset({"2", "3"})
-_FEED_MOTIONS = frozenset({"1", "2", "3"})
 
 
 @dataclass(slots=True, frozen=True)

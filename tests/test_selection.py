@@ -16,7 +16,7 @@ import numpy as np
 import pytest
 
 from conftest import DEFAULT_PROFILE_PATH, fixture_text
-from foursight.gui.selection import empty_selection, select_line
+from foursight.gui.selection import select_line
 from foursight.machine.profile import load_profile
 from foursight.sim.simulator import simulate_text
 
@@ -100,7 +100,6 @@ def test_a_line_with_no_motion_has_no_first_segment(profile) -> None:
     the play head there."""
     sim = simulation(PROGRAM, profile)
     assert select_line(sim, 4).first_segment is None  # (a comment)
-    assert empty_selection(sim).first_segment is None
 
 
 # --------------------------------------------------------------------------- why there is nothing
@@ -207,19 +206,6 @@ def test_the_description_names_the_line(profile) -> None:
     assert select_line(simulation(PROGRAM, profile), 3).describe().startswith("Line 3:")
 
 
-# --------------------------------------------------------------------------- the empty selection
-
-
-def test_an_empty_selection_has_a_correctly_shaped_mask(profile) -> None:
-    """Returning a zero-length array would make the renderer raise on a shape mismatch."""
-    sim = simulation(PROGRAM, profile)
-    selection = empty_selection(sim)
-    assert selection.mask.shape == (len(sim.store),)
-    assert not selection.mask.any()
-    assert not selection.has_geometry
-
-
 def test_an_empty_program_selects_nothing_without_failing(profile) -> None:
     sim = simulation("(comment only)\n", profile)
     assert select_line(sim, 1).count == 0
-    assert empty_selection(sim).mask.shape == (0,)

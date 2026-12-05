@@ -90,21 +90,6 @@ def select_line(simulation: Simulation, line_no: int) -> LineSelection:
     )
 
 
-def empty_selection(simulation: Simulation) -> LineSelection:
-    """A selection of nothing, for when the cursor is nowhere meaningful.
-
-    Returns a correctly-shaped all-False mask rather than an empty array, so callers can use it without
-    a special case and a shape mismatch cannot reach the renderer.
-    """
-    return LineSelection(
-        line_no=0,
-        mask=np.zeros(len(simulation.store), dtype=bool),
-        count=0,
-        suppressed=None,
-        unverified=None,
-    )
-
-
 def _span_covering(spans: tuple[Span, ...], line_no: int) -> Span | None:
     for span in spans:
         if span.contains(line_no):

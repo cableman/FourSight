@@ -155,9 +155,6 @@ class CodeEditor(QPlainTextEdit):
         self.setTextCursor(cursor)
         self.centerCursor()
 
-    def line_text(self, line_no: int) -> str:
-        return self.document().findBlockByNumber(line_no - 1).text()
-
     # ------------------------------------------------------------------ gutter
 
     def gutter_width(self) -> int:

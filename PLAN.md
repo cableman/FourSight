@@ -93,7 +93,7 @@ FourSight/
 │   │   └── report.py        # Diagnostic (severity, line, message, fix_ids)
 │   ├── fix/
 │   │   ├── fixes.py         # Fix transforms, each returns a text diff
-│   │   └── differ.py        # unified diff generation/application
+│   │   └── differ.py        # unified diff generation
 │   ├── gui/
 │   │   ├── app.py           # entry point
 │   │   ├── main_window.py
@@ -179,7 +179,6 @@ Three things the earlier draft got wrong and this fixes:
 - **`ModalState` fields carry the dialect defaults**, so a program that never states them still has a well-defined starting state: `units='mm'`, `plane='17'`, `distance='90'`, `feed_mode='94'`. `arc_distance` starts from the **selected dialect** (`'91.1'` under the default); `ModalState`'s own field default stays the LinuxCNC value, so the parser is usable with no dialect at all, and `resolve()` injects the dialect's at the one place a `ModalState` is ever constructed. Everything genuinely not-yet-established — `offset`, `feed`, `spindle_on`, `tool`, `length_offset`, `cutter_comp`, and the three refused-transform fields `rotation`/`scaling`/`polar` — starts `None`, so the verifier can distinguish "never set" from "set to zero" and "not in force" from "active".
 - **`units` is never `None`**, unlike `offset`. A program with neither G20 nor G21 still has an effective unit, whereas "no work offset active yet" is a real modal state. "Units never explicitly set" is a property of the whole program rather than of a modal group, so the verifier detects it by looking for G20/G21 across the command stream, not via a sentinel.
 - **`parser/model.py` owns the word-letter tables**, because the G20 inch conversion in the resolver depends on classifying letters correctly and getting it wrong is silent:
-  - `WORD_LETTERS` — `X Y Z A I J K R F S T P H D L Q`; excludes G and M, which are lists of strings.
   - `AXIS_LETTERS` — `X Y Z A`; distinguishes a real motion block from a parameter-only one.
   - `LINEAR_LENGTH_LETTERS` — `X Y Z I J K R`; scaled by 25.4 on G20 input.
   - `ROTARY_LETTERS` — `A`; degrees, **never** scaled by a unit conversion.
@@ -1391,14 +1390,14 @@ The shape that makes the M7 check work for the 4-axis programs it was written fo
 
 ### M5 — Fix Engine and Packaging
 
-`fix/differ.py` generates and applies unified diffs, `fix/engine.py` holds the contract and the registry,
+`fix/differ.py` generates unified diffs, `fix/engine.py` holds the contract and the registry,
 `fix/fixes.py` the nine transforms. All Qt-free; `gui/diff_dialog.py` is the review UI.
 
 **The one-fix contract is arithmetic, not caution.** A fix that inserts or removes a line shifts every line
 number after it, so every `Diagnostic.line` and every `SegmentStore.line` entry is stale the instant it
 applies. `apply_fix` therefore returns new *text* and nothing else, and the window re-runs load → parse →
-simulate → verify through `BufferLoader` — the same threaded, cancellable path T2.9 built. `apply_unified_diff`
-refuses on a context mismatch as a backstop. Undo keeps **text snapshots, not reversed diffs**: reversing a
+simulate → verify through `BufferLoader` — the same threaded, cancellable path T2.9 built. Undo keeps
+**text snapshots, not reversed diffs**: reversing a
 diff is exactly the rebasing the contract forbids.
 
 **Refusal is a first-class result.** Two fixes decline by design, and the reason is the useful part:
@@ -1428,15 +1427,15 @@ bundle:
 1. **Package data is not collected.** `default_profile_path()` resolved to a path absent from the bundle;
    the app started and refused with the exact missing filename (T2.7's profile refusal earning its keep).
    Fixed with `--collect-data foursight`.
-2. **Dynamically imported modules are invisible to static analysis.** `verify.rules.load_builtin_checks` and
-   `fix.engine.load_builtin_fixes` both use `importlib.import_module` **deliberately**, so `ruff --fix`
-   cannot delete the import as F401 and leave a silently empty registry. PyInstaller cannot see through that
-   either, so `foursight.fix.fixes` was simply absent — `ModuleNotFoundError` on startup. Fixed with
+2. **Dynamically imported modules are invisible to static analysis.** `verify.rules.load_builtin_checks`
+   uses `importlib.import_module` **deliberately**, so `ruff --fix` cannot delete the import as F401 and
+   leave a silently empty registry. `fix.engine` did the same when the bundle was first built. PyInstaller
+   cannot see through that, so
+   `foursight.fix.fixes` was simply absent — `ModuleNotFoundError` on startup. Fixed with
    `--collect-submodules foursight`.
 
-   The two requirements pull in opposite directions and both are real: the dynamic import protects the
-   registry from the linter, and the flag protects it from the packager. Worth remembering that an empty
-   rule registry reports "no problems found", which looks exactly like good news.
+   `foursight.fix` now imports `fixes` statically, but the check registry still needs the flag. Worth
+   remembering that an empty rule registry reports "no problems found", which looks exactly like good news.
 
 Verified from the bundle: `foursight-cli check canned_cycle_span.nc` reports its one `unsupported`
 diagnostic, which an empty registry could not do.

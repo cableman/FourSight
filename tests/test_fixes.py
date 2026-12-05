@@ -20,17 +20,11 @@ useless as one that never fires.
 import pytest
 
 from conftest import DEFAULT_PROFILE_PATH
-from foursight.fix.differ import (
-    DiffError,
-    apply_unified_diff,
-    restore_newlines,
-    unified_diff,
-)
+from foursight.fix.differ import unified_diff
 from foursight.fix.engine import (
     FixContext,
-    FixHistory,
     apply_fix,
-    load_builtin_fixes,
+    registered_fixes,
 )
 from foursight.fix.fixes import ARC_REFUSAL_FACTOR
 from foursight.machine.profile import load_profile, load_profile_text
@@ -285,7 +279,7 @@ def test_normalizing_is_idempotent(profile) -> None:
 
 def test_stripping_line_numbers_is_marked_destructive() -> None:
     """PLAN.md: off by default, because the diff does not show that a `GOTO N120` lost its target."""
-    fixes = load_builtin_fixes()
+    fixes = registered_fixes()
     assert fixes["fix.strip-line-numbers"].destructive is True
     assert not any(
         fix.destructive for fix_id, fix in fixes.items() if fix_id != "fix.strip-line-numbers"
@@ -322,7 +316,7 @@ def test_a_fix_that_raises_does_not_lose_the_buffer(profile, monkeypatch) -> Non
     def exploding(_context):
         raise RuntimeError("transform blew up")
 
-    fixes = load_builtin_fixes()
+    fixes = registered_fixes()
     monkeypatch.setitem(
         engine._REGISTRY,
         "fix.append-program-end",
@@ -341,7 +335,7 @@ def test_a_fix_that_raises_does_not_lose_the_buffer(profile, monkeypatch) -> Non
 
 def test_every_registered_fix_has_a_title_and_description() -> None:
     """These are shown in the UI; an empty one is a blank menu entry."""
-    for fix_id, fix in load_builtin_fixes().items():
+    for fix_id, fix in registered_fixes().items():
         assert fix.title.strip(), fix_id
         assert fix.description.strip(), fix_id
 
@@ -352,7 +346,7 @@ def test_every_fix_id_promised_by_a_diagnostic_exists() -> None:
     This is the check that keeps the verifier and the fix engine honest about each other.
     """
     load_builtin_checks()
-    registered = set(load_builtin_fixes())
+    registered = set(registered_fixes())
     promised = set()
     profile = load_profile_text('[machine]\nunits = "mm"\n')
     programs = [
@@ -373,7 +367,7 @@ def test_every_fix_id_promised_by_a_diagnostic_exists() -> None:
 
 def test_a_parameterized_fix_declares_that_it_needs_one() -> None:
     """The GUI has to know *before* invoking that it must prompt."""
-    fixes = load_builtin_fixes()
+    fixes = registered_fixes()
     assert fixes["fix.inject-feed-rate"].needs_parameter is True
     assert fixes["fix.inject-feed-rate"].parameter_prompt.strip()
     assert fixes["fix.append-program-end"].needs_parameter is False
@@ -387,60 +381,8 @@ def test_a_diff_of_identical_text_is_empty() -> None:
     assert unified_diff("G1 X10\n", "G1 X10\n") == ""
 
 
-def test_a_diff_round_trips_through_application() -> None:
-    """The preview must reproduce exactly the text that would be written, or it is misleading."""
-    before = "G21 G90\nG1 X10 F600\nG1 X20\nM30\n"
-    after = "G21 G90\nG1 X10 F600\nG1 X25\nM30\n"
-    assert apply_unified_diff(before, unified_diff(before, after)) == after
-
-
-def test_applying_a_diff_to_changed_text_is_refused() -> None:
-    """The one-fix contract's backstop: a diff applied to an already-changed buffer lands wrong.
-
-    And it lands *plausibly* wrong, because the surrounding lines usually still look right — which is why
-    this raises rather than doing its best.
-    """
-    before = "G1 X10\nG1 X20\nG1 X30\n"
-    diff = unified_diff(before, "G1 X10\nG1 X25\nG1 X30\n")
-    with pytest.raises(DiffError, match="does not apply"):
-        apply_unified_diff("G1 X99\nG1 X20\nG1 X30\n", diff)
-
-
 def test_a_diff_survives_a_file_with_no_trailing_newline() -> None:
-    before, after = "G1 X10", "G1 X20"
-    assert apply_unified_diff(before, unified_diff(before, after)).rstrip("\n") == after
-
-
-def test_line_endings_can_be_restored() -> None:
-    """The editor buffer is LF because Qt normalizes it; saving a CRLF program needs this.
-
-    A silent LF conversion would be an unrequested change hiding inside a requested one, and it would not
-    appear in the diff at all — a unified diff shows no line terminators.
-    """
-    assert restore_newlines("a\nb\n", "\r\n") == "a\r\nb\r\n"
-    assert restore_newlines("a\nb\n", "\n") == "a\nb\n"
-    assert restore_newlines("a\r\nb\r\n", "\n") == "a\nb\n"
-
-
-# --------------------------------------------------------------------------- history / undo
-
-
-def test_history_stores_snapshots_not_diffs() -> None:
-    """Reversing a diff is exactly the rebasing the one-fix contract forbids."""
-    history = FixHistory()
-    history.record("fix.a", "before a")
-    history.record("fix.b", "before b")
-    assert history.depth == 2
-    assert history.undo() == ("fix.b", "before b")
-    assert history.undo() == ("fix.a", "before a")
-    assert history.undo() is None
-
-
-def test_history_clears() -> None:
-    history = FixHistory()
-    history.record("fix.a", "x")
-    history.clear()
-    assert history.depth == 0
+    assert unified_diff("G1 X10", "G1 X20").endswith("-G1 X10\n+G1 X20\n")
 
 
 # --------------------------------------------------------------------------- dialect (M6)

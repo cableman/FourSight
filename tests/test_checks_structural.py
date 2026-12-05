@@ -11,7 +11,6 @@ import pytest
 from conftest import DEFAULT_PROFILE_PATH, diagnose, fixture_text
 from foursight.machine.profile import load_profile, load_profile_text
 from foursight.parser.model import (
-    COORD_TRANSFORM_CANCELS,
     COORD_TRANSFORM_CODES,
     COORD_TRANSFORM_MODES,
     SUBPROGRAM_MCODES,
@@ -272,7 +271,7 @@ def test_the_unsupported_mcode_table_matches_the_parse_layer() -> None:
 
 def test_the_cancel_codes_are_interpreted_and_their_activations_are_not() -> None:
     assert {"40", "80"} <= INTERPRETED_GCODES
-    assert COORD_TRANSFORM_CANCELS <= INTERPRETED_GCODES
+    assert {mode.cancel for mode in COORD_TRANSFORM_MODES} <= INTERPRETED_GCODES
     assert not ({"41", "42"} & INTERPRETED_GCODES)
     assert not (CANNED_CYCLES & INTERPRETED_GCODES)
     assert INTERPRETED_GCODES.isdisjoint(COORD_TRANSFORM_CODES)

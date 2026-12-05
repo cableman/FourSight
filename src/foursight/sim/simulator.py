@@ -459,11 +459,6 @@ def _xyz(position) -> np.ndarray | None:
     return np.array([position.x, position.y, position.z], dtype=np.float64)
 
 
-def _zeroed(position) -> np.ndarray:
-    """The same, treating an unestablished axis as sitting at the machine reference."""
-    return np.array([position.x or 0.0, position.y or 0.0, position.z or 0.0], dtype=np.float64)
-
-
 def simulate_text(
     text: str, profile: MachineProfile, *, block_delete: bool = False
 ) -> tuple[Simulation, Iterable[str]]:

@@ -76,16 +76,11 @@ def pyinstaller_command(args: argparse.Namespace) -> list[str]:
     # `--add-data` needs a platform-dependent separator (':' vs ';') and is easy to get wrong once.
     cmd += ["--collect-data", "foursight"]
 
-    # And every submodule, because two registries are populated by **dynamic** import:
-    # `verify.rules.load_builtin_checks` and `fix.engine.load_builtin_fixes` both use
-    # `importlib.import_module`, deliberately, so `ruff --fix` cannot delete the import as F401 and leave
-    # a silently empty registry. PyInstaller's static analysis cannot see through that, so the modules are
-    # simply absent from the bundle — the app started and then died with
-    # "ModuleNotFoundError: No module named 'foursight.fix.fixes'".
-    #
-    # The two requirements pull in opposite directions and both are real: the dynamic import protects the
-    # registry from the linter, and this flag protects it from the packager. Found by running the bundle;
-    # nothing in the test suite could have caught it, since the suite imports normally.
+    # And every submodule, because the check registry is populated by a **dynamic** import:
+    # `verify.rules.load_builtin_checks` uses `importlib.import_module`, deliberately, so `ruff --fix`
+    # cannot delete the import as F401. PyInstaller's static analysis cannot see through that, so the modules are
+    # simply absent from the bundle. Found by running the bundle; nothing in the test suite could have
+    # caught it, since the suite imports normally.
     cmd += ["--collect-submodules", "foursight"]
 
     if args.windowed:

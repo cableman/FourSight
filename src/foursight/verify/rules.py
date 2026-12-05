@@ -11,8 +11,7 @@ a module-level import here would be circular, since every check module imports t
 """
 
 import importlib
-from collections.abc import Iterable, Iterator, Sequence
-from contextlib import contextmanager
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 
 from foursight.machine.profile import MachineProfile
@@ -41,12 +40,6 @@ class Program:
     # work without one; travel limits fall back to block endpoints when it is absent, which cannot
     # see an arc that bulges past a limit mid-sweep (T2.8).
     segments: SegmentStore | None = None
-
-    def units_at(self, index: int) -> str:
-        """Declared units in force at `commands[index]`, for formatting that command's message."""
-        if not self.commands:
-            return "mm"
-        return self.commands[max(0, min(index, len(self.commands) - 1))].modal_snapshot.units
 
 
 class Rule:
@@ -135,20 +128,3 @@ def verify(program: Program, *, rules: Iterable[type[Rule]] | None = None) -> li
                 )
             )
     return sort_diagnostics(found)
-
-
-@contextmanager
-def isolated_registry() -> Iterator[None]:
-    """Run with an empty registry, restoring the real one afterwards. Test-only.
-
-    A plain `clear()` would be a trap: the check modules are already imported, so their decorators
-    never run again and every later test would see an empty registry. Snapshot-and-restore cannot
-    leak that way.
-    """
-    saved = dict(_REGISTRY)
-    _REGISTRY.clear()
-    try:
-        yield
-    finally:
-        _REGISTRY.clear()
-        _REGISTRY.update(saved)

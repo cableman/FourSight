@@ -10,7 +10,7 @@ Two things this dialog must not do:
   presentation with no Apply button, because there is nothing to apply and offering the button would
   invite the user to try again harder.
 - **Show a diff that is not what would be written.** The preview is generated from the same text the
-  engine returns, so the two cannot diverge. `differ.apply_unified_diff` round-trips it in the tests.
+  engine returns, so the two cannot diverge.
 
 The note is shown alongside the diff, and for a destructive fix it is the whole point: N-word stripping
 can break a program in ways the diff does not show, because the diff shows changed lines and not that a

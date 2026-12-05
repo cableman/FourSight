@@ -11,11 +11,6 @@ the dependency order and imports nothing from the rest of the package.
 from dataclasses import dataclass
 from enum import StrEnum
 
-# PLAN.md § Supported G-code Subset: "Words: X Y Z A I J K R F S T P H D L Q".
-# G and M are deliberately absent: a block carries several of each, so they live in
-# Command.gcodes / Command.mcodes as strings, never in `words`. N is consumed by the tokenizer.
-WORD_LETTERS = frozenset("XYZAIJKRFSTPHDLQ")
-
 # Letters that move the machine. Needed to tell a real motion block from a parameter-only one —
 # under an active G81, a block of just `X10 Y10` is a drill cycle, not a linear move.
 AXIS_LETTERS = frozenset("XYZA")
@@ -84,7 +79,6 @@ COORD_TRANSFORM_MODES: tuple[CoordTransformMode, ...] = (
 )  # fmt: skip
 
 COORD_TRANSFORM_CODES = frozenset(mode.activate for mode in COORD_TRANSFORM_MODES)
-COORD_TRANSFORM_CANCELS = frozenset(mode.cancel for mode in COORD_TRANSFORM_MODES)
 
 # Subprogram call and return. v1 does not expand subprograms, so the position after one is genuinely
 # unknown and `MachineState` treats it as lost — the same machinery as an undrawable G28, for the

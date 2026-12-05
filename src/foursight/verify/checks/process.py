@@ -50,7 +50,6 @@ from foursight.verify.report import (
 from foursight.verify.rules import Program, Rule, register_rule
 
 CUTTING_MOTIONS = frozenset({"1", "2", "3"})
-SPINDLE_ON_CODES = frozenset({"3", "4"})
 COOLANT_ON_CODES = frozenset({"7", "8"})
 COOLANT_OFF = "9"
 PROGRAM_END_CODES = frozenset({"2", "30"})

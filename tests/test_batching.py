@@ -21,11 +21,14 @@ from foursight.gui.batching import (
     Batch,
     bounds,
     build_batches,
-    total_gl_bytes,
 )
 from foursight.machine.profile import load_profile
 from foursight.sim.segments import Kind, SegmentBuilder, SegmentStore
 from foursight.sim.simulator import simulate_text
+
+
+def total_gl_bytes(batches: list[Batch]) -> int:
+    return sum(batch.nbytes for batch in batches)
 
 
 @pytest.fixture(scope="module")

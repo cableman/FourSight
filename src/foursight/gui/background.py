@@ -35,9 +35,6 @@ PROGRESS_INTERVAL = 2000
 
 PARSING = "Parsing"
 SIMULATING = "Simulating"
-#: The stage-two label. Not emitted as progress (see `_verify`); the diagnostics panel owns
-#: reporting that a check is running.
-VERIFYING = "Checking"
 
 
 class ProgramLoader(QThread):
@@ -79,10 +76,6 @@ class ProgramLoader(QThread):
         keep responsive.
         """
         self._stop.set()
-
-    @property
-    def cancellation_requested(self) -> bool:
-        return self._stop.is_set()
 
     def run(self) -> None:  # pragma: no cover - exercised via `start()` in the GUI
         """The thread body. Every exit path emits exactly one terminal signal."""

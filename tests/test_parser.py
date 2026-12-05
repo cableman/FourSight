@@ -18,7 +18,6 @@ from foursight.parser.model import (
     COORD_TRANSFORM_MODES,
     LINEAR_LENGTH_LETTERS,
     ROTARY_LETTERS,
-    WORD_LETTERS,
     Command,
     ModalState,
     ParseErrorKind,
@@ -175,12 +174,6 @@ def test_command_is_mutable_and_unhashable() -> None:
         hash(command)
 
 
-def test_word_letters_exclude_g_and_m() -> None:
-    """A block carries several G- and M-words, so they cannot live in a letter-keyed dict."""
-    assert not WORD_LETTERS & set("GM")
-    assert set("XYZAIJKRFSTPHDLQ") == WORD_LETTERS
-
-
 def test_rotary_is_never_treated_as_a_length() -> None:
     """Scaling A by 25.4 on a G20 program would silently corrupt every rotary move.
 
@@ -190,7 +183,6 @@ def test_rotary_is_never_treated_as_a_length() -> None:
     assert "A" not in LINEAR_LENGTH_LETTERS
     assert not ROTARY_LETTERS & LINEAR_LENGTH_LETTERS
     assert set("XYZIJKR") == LINEAR_LENGTH_LETTERS
-    assert ROTARY_LETTERS | LINEAR_LENGTH_LETTERS <= WORD_LETTERS
     assert set("XYZA") == AXIS_LETTERS
 
 
@@ -198,7 +190,6 @@ def test_feed_is_not_classified_as_a_length() -> None:
     """F scales under G94/G95 but not under G93 (inverse time), so no static table can own it."""
     assert "F" not in LINEAR_LENGTH_LETTERS
     assert "F" not in ROTARY_LETTERS
-    assert "F" in WORD_LETTERS
 
 
 # =========================================================================== T1.3 resolver

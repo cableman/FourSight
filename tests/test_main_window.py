@@ -353,7 +353,7 @@ def test_the_cancel_button_requests_cancellation(window, monkeypatch) -> None:
     window.open_file(FIXTURES / "baseline_4axis.nc")
     loader = window._loader
     window.cancel_button.click()
-    assert loader.cancellation_requested is True
+    assert loader._stop.is_set()
     release.set()
     wait_for_load(window)
 
@@ -383,7 +383,7 @@ def test_a_second_open_supersedes_the_first(window, monkeypatch) -> None:
     monkeypatch.setattr(background, "open_program", real)
     window.open_file(FIXTURES / "arc_helical.nc")
     assert window._loader is not first
-    assert first.cancellation_requested is True, "the superseded load was not cancelled"
+    assert first._stop.is_set(), "the superseded load was not cancelled"
 
     release.set()
     wait_for_load(window)
@@ -872,9 +872,9 @@ def test_running_a_fix_with_nothing_loaded_does_nothing(window) -> None:
 
 def test_every_fix_appears_in_the_menu(window) -> None:
     """The menu is built from the registry, so a new fix needs no UI change — and none can be forgotten."""
-    from foursight.fix.engine import load_builtin_fixes
+    from foursight.fix.engine import registered_fixes
 
-    assert set(window.fix_actions) == set(load_builtin_fixes())
+    assert set(window.fix_actions) == set(registered_fixes())
 
 
 def test_a_destructive_fix_is_labelled_and_has_no_shortcut(window) -> None:

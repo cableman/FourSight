@@ -7,7 +7,7 @@ That is not conservatism, it is arithmetic. A fix that inserts or removes a line
 after it, so every `Diagnostic.line` and every `SegmentStore.line` entry is stale the instant it applies.
 A second fix aimed at "line 42" would land somewhere else — and often somewhere that still looks
 plausible, which is the worst case. `apply_fix` therefore returns new *text* and nothing else; the caller
-re-runs the pipeline, and `differ.apply_unified_diff` refuses on a context mismatch as a backstop.
+re-runs the pipeline.
 
 **Refusal is a first-class result, not an error.** Several fixes must decline: arc-centre recomputation
 beyond 10× tolerance, IJK→R on a full circle. A refusal carries a reason and is shown to the user, because
@@ -18,7 +18,7 @@ instead would invent geometry, which is the one thing this tool exists not to do
 """
 
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 from foursight.fix.differ import unified_diff
 from foursight.machine.profile import MachineProfile
@@ -101,25 +101,12 @@ def register_fix(fix: Fix) -> Fix:
 
 
 def registered_fixes() -> dict[str, Fix]:
-    """All fixes, keyed by id. Importing `fix.fixes` is what populates this."""
+    """All fixes, keyed by id. `foursight.fix` imports `fix.fixes`, and that import populates this."""
     return dict(_REGISTRY)
 
 
 def get_fix(fix_id: str) -> Fix | None:
     return _REGISTRY.get(fix_id)
-
-
-def load_builtin_fixes() -> dict[str, Fix]:
-    """Import the fix modules so the registry is populated.
-
-    Uses `importlib.import_module` rather than a plain import for the same reason
-    `verify.rules.load_builtin_checks` does: `ruff --fix` deletes an unused import as F401, and a silently
-    empty fix registry is indistinguishable from a program with nothing to fix.
-    """
-    import importlib
-
-    importlib.import_module("foursight.fix.fixes")
-    return registered_fixes()
 
 
 def apply_fix(fix_id: str, context: FixContext) -> FixResult:
@@ -129,7 +116,6 @@ def apply_fix(fix_id: str, context: FixContext) -> FixResult:
     and from UI actions, so a stale one is a plausible runtime condition rather than a programming error,
     and the user should see a sentence instead of a traceback.
     """
-    load_builtin_fixes()
     fix = get_fix(fix_id)
     if fix is None:
         return FixResult(fix_id=fix_id, text=None, diff="", refusal=f"no such fix: {fix_id}")
@@ -169,28 +155,3 @@ def succeeded(
 def refuse(fix_id: str, reason: str) -> FixResult:
     """Helper for a fix that declines. The reason is shown to the user verbatim."""
     return FixResult(fix_id=fix_id, text=None, diff="", refusal=reason)
-
-
-@dataclass(slots=True)
-class FixHistory:
-    """What has been applied to the current buffer, for an undo stack and for the manual script.
-
-    Kept as *text snapshots* rather than diffs. Reversing a diff is exactly the rebasing the one-fix
-    contract forbids, and a snapshot cannot be applied to the wrong place.
-    """
-
-    snapshots: list[tuple[str, str]] = field(default_factory=list)  # (fix_id, text before it)
-
-    def record(self, fix_id: str, text_before: str) -> None:
-        self.snapshots.append((fix_id, text_before))
-
-    def undo(self) -> tuple[str, str] | None:
-        """The most recent (fix_id, text before it), or None."""
-        return self.snapshots.pop() if self.snapshots else None
-
-    @property
-    def depth(self) -> int:
-        return len(self.snapshots)
-
-    def clear(self) -> None:
-        self.snapshots.clear()

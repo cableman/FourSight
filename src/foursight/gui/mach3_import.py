@@ -38,7 +38,6 @@ MACH3_FILTER = "Mach3 profile (*.xml);;All files (*)"
 
 _MUTED = "color: #9a9a9a;"
 _WARNING = "background: #6a4a12; color: #ffe9c9; padding: 6px 9px; font-weight: 600;"
-_UNAVAILABLE = "#9a9a9a"
 
 _COLUMNS = ("Profile key", "From Mach3", "Value", "Note")
 

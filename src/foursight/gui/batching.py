@@ -158,11 +158,6 @@ def _vertices_for(source: np.ndarray, selected: np.ndarray) -> np.ndarray:
     return source[selected].astype(GL_DTYPE, copy=False).reshape(-1, 3)
 
 
-def total_gl_bytes(batches: list[Batch]) -> int:
-    """GL-bound bytes across all batches, for the memory budget in PLAN.md."""
-    return sum(batch.nbytes for batch in batches)
-
-
 def bounds(store: SegmentStore, *, use_part_coordinates: bool = False) -> np.ndarray | None:
     """``(2, 3)`` min/max of the drawn geometry, or None when there is none.
 

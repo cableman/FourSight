@@ -31,6 +31,11 @@ from foursight.machine.profile import load_profile  # noqa: E402
 PROGRAM = "G21 G90 G94\nG0 Z5\nG1 X10 Y10 F600\nG1 X20\nM30\n"
 
 
+def line_text(editor: CodeEditor, line_no: int) -> str:
+    """The text of 1-based ``line_no``."""
+    return editor.document().findBlockByNumber(line_no - 1).text()
+
+
 @pytest.fixture(scope="session")
 def qt_app():
     return QApplication.instance() or QApplication([])
@@ -56,21 +61,6 @@ def test_line_numbers_are_one_based(editor) -> None:
     assert editor.current_line == 1
     editor.goto_line(3)
     assert editor.current_line == 3
-
-
-def test_line_text_is_addressed_the_same_way(editor) -> None:
-    """`line_text(3)` must return the third line, not the fourth."""
-    editor.setPlainText(PROGRAM)
-    assert editor.line_text(1) == "G21 G90 G94"
-    assert editor.line_text(3) == "G1 X10 Y10 F600"
-
-
-def test_line_text_agrees_with_splitlines(editor) -> None:
-    """Cross-checked against the same primitive the tokenizer uses, so the two cannot drift."""
-    text = fixture_text("baseline_4axis.nc")
-    editor.setPlainText(text)
-    for number, expected in enumerate(text.splitlines(), start=1):
-        assert editor.line_text(number) == expected, f"line {number}"
 
 
 def test_source_line_count_matches_the_parser(editor) -> None:
@@ -236,7 +226,7 @@ def test_loading_a_program_shows_the_parsed_text(qt_app) -> None:
     # which it does: Qt strips the \r and every line matches.
     assert window.editor.source_line_count == len(window.program.loaded.text.splitlines())
     for number, expected in enumerate(window.program.loaded.text.splitlines(), start=1):
-        assert window.editor.line_text(number) == expected, f"line {number}"
+        assert line_text(window.editor, number) == expected, f"line {number}"
 
 
 def test_crlf_text_is_numbered_the_same_as_lf_text(editor) -> None:
@@ -255,7 +245,7 @@ def test_crlf_text_is_numbered_the_same_as_lf_text(editor) -> None:
     editor.setPlainText(loaded.text)
     assert editor.source_line_count == len(loaded.text.splitlines())
     for number, expected in enumerate(loaded.text.splitlines(), start=1):
-        assert editor.line_text(number) == expected
+        assert line_text(editor, number) == expected
 
 
 def test_the_editor_normalizes_line_endings_which_matters_for_saving(editor) -> None:
