@@ -64,7 +64,7 @@ centre — and loosens as the contact point moves off it. Stated, not hidden.
 
 A radial map has one radius for each angle, and near the axis that is the wrong shape of answer. A
 cutter there spans most angles at once, and a cutter that passes the axis cuts the far side from the
-inside. So when the tip comes within one cutter radius of the axis, `carve` returns a `SolidVolume`:
+inside. So when the tip reaches the inner half of the bar, `carve` returns a `SolidVolume`:
 voxels in part coordinates. The algorithm does not change. Seen along one tool direction the cut is
 a heightfield, eroded by the cutter's bottom as before, and the solid is what stays under the
 heightfields of all directions together. The cost is resolution: `VOLUME_CELLS` across the diameter,
@@ -97,11 +97,16 @@ CELL_FRACTION = 0.5
 CHUNK_SAMPLES = 1 << 21
 #: Voxels across the diameter of a round blank, for the volume model. The cost of the carve rises
 #: with the cube of this number when a program cuts at all angles, and the mesh with its square.
-VOLUME_CELLS = 96
+VOLUME_CELLS = 144
 #: The most voxels a volume may have. A long thin bar at `VOLUME_CELLS` across is tens of millions of
 #: cells, and the mesh needs several float arrays of that size. Past this bound the cells grow, and
 #: the solid's note states their size.
-VOLUME_MAX_VOXELS = 4_000_000
+VOLUME_MAX_VOXELS = 9_000_000
+#: A cut that reaches this fraction of the blank radius, measured from the axis, goes to the volume.
+#: The radial map sizes the cutter in angle at the rim, so at radius r it draws a groove too narrow by
+#: the factor R / r. At half the radius that is a factor of two, which is the point where the error
+#: is plainer than the coarser cells of the volume.
+VOLUME_REACH = 0.5
 
 
 class SolidError(Exception):
@@ -347,10 +352,10 @@ def _carve_cylinder(
     centerline = tuple(float(value) for value in profile.kinematics.centerline_offset)
 
     reach = _deepest_reach(store, profile, cutting)
-    if reach is not None and reach < tool.radius:
-        # A radial map holds one radius for each angle. A cutter this near the axis spans most
-        # angles at once, and one that passes the axis cuts the far side from the inside. Neither
-        # is a radius, so this case goes to the model that can hold it.
+    if reach is not None and reach < max(tool.radius, VOLUME_REACH * stock.radius):
+        # A radial map holds one radius for each angle. A cutter this deep spans a much larger
+        # angle than the map gives it, and one that passes the axis cuts the far side from the
+        # inside. Neither is a radius, so this case goes to the model that can hold it.
         return _carve_volume(store, profile, stock, tool, cutting, notes)
 
     length = stock.length
@@ -511,8 +516,13 @@ def _carve_volume(
         lateral = second * np.cos(angle) - first * np.sin(angle)
         column = np.clip(np.floor(lateral / pitch).astype(np.int64) + half + pad, 0, nx - 1)
         for low, high, rows in _runs(iv[begin:end], gap=2 * pad):
-            window = np.full((nx, high - low + 1 + 2 * pad), np.inf)
-            window[ix[begin:end][rows], iv[begin:end][rows] - low + pad] = depths[begin:end][rows]
+            # The window is as wide as these tool positions and no wider. A helix keeps the tool
+            # over the axis, so its window is a strip, and the erosion costs a fraction of the plane.
+            across = ix[begin:end][rows]
+            x_low = max(int(across.min()) - pad, 0)
+            x_high = min(int(across.max()) + pad, nx - 1)
+            window = np.full((x_high - x_low + 1, high - low + 1 + 2 * pad), np.inf)
+            window[across - x_low, iv[begin:end][rows] - low + pad] = depths[begin:end][rows]
             surface = _erode(window, tool, (pitch, pitch), pad, wrap_u=False)
             # Window column ``c`` is cell ``low - pad + c`` of the padded axis, and voxel ``k`` is
             # cell ``k + pad``.
@@ -520,10 +530,11 @@ def _carve_volume(
             if k_low > k_high:
                 continue
             cells = surface[:, k_low + 2 * pad - low : k_high + 2 * pad - low + 1]
-            solid[:, :, k_low : k_high + 1] &= along[:, :, None] < cells[column]
+            under = (column >= x_low) & (column <= x_high)
+            solid[under, k_low : k_high + 1] &= along[under, None] < cells[column[under] - x_low]
 
     note = (
-        f"the cut comes within one cutter radius of the rotary axis, so this solid is a voxel model "
+        f"the cut reaches the inner half of the bar, so this solid is a voxel model "
         f"with {pitch:.2g} mm cells; detail finer than a cell is not shown"
     )
     return SolidVolume(

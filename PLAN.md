@@ -1826,9 +1826,11 @@ radius wide down the part, which reads as a feature of the program.
 **A cut near the rotary axis is a volume, not a radial map (M20).** A radial map has one radius for
 each angle. A cutter near the axis spans most angles at once, and one that passes the axis cuts the far
 side from the inside, so the map showed a deep groove with a solid centre where the real part is cut
-through. The file that showed this is a V-bit cutout to 2.6 mm past the axis. When the tool tip comes
-within one cutter radius of the axis, `carve` returns a `SolidVolume`: boolean voxels in part
-coordinates, `VOLUME_CELLS` across the diameter.
+through. The file that showed this is a V-bit cutout to 2.6 mm past the axis. When the tool tip
+reaches the inner half of the bar (`VOLUME_REACH`), or comes within one cutter radius of the axis,
+`carve` returns a `SolidVolume`: boolean voxels in part coordinates, `VOLUME_CELLS` across the
+diameter. At half the radius the radial map draws a groove twice too narrow, which is the point where
+that error is plainer than the coarser cells of the volume.
 
 - **The erosion is still the algorithm.** Seen along one tool direction the cut *is* a heightfield:
   the deepest tip over the plane across the tool, eroded by the cutter's bottom. The solid is what
@@ -1843,8 +1845,8 @@ coordinates, `VOLUME_CELLS` across the diameter.
 - **The mesh is the voxel boundary, smoothed.** Blocks are lit as terraces. Normals and a move of at
   most one cell both come from the occupancy blurred over one cell, so a round bar is round and a flat
   face stays flat. An edge is rounded over about one cell, and the solid's note says so.
-- **Limits.** The volume is coarser than the radial map, so the map keeps every cut it can hold. A
-  radial map of a deep cut that stays clear of the axis still shows the groove too narrow at depth.
+- **Limits.** The volume is coarser than the radial map, so the map keeps the shallow cuts. A
+  radial map of a cut to just above half the radius still shows the groove up to twice too narrow.
   Under a rotary axis along Z the tool is parallel to the axis, and the radial map is used as before.
 
 **Two independent toggles**, `View → Solid view` (Ctrl+D) and `View → Toolpath` (Ctrl+T). Ctrl+P stays

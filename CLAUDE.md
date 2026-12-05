@@ -251,8 +251,9 @@ These are the ones that are easy to violate silently. `PLAN.md` has the reasonin
   and hang. Both the carve and the mesh **wrap the angular seam**; either one left open leaves a defect
   exactly one tool radius wide at exactly one angle, which reads as a feature of the user's program.
 - **A round blank has two solid models, and the tip's distance from the rotary axis picks one.** A
-  radial map holds one radius for each angle, so it cannot hold a cut that comes within a cutter radius
-  of the axis or passes it: it showed a solid centre where the part is cut through. That case returns a
+  radial map holds one radius for each angle, so it draws a deep groove too narrow by the factor R / r
+  and cannot hold a cut that passes the axis: it showed a solid centre where the part is cut through. A
+  cut that reaches the inner half of the bar (`VOLUME_REACH`) returns a
   `SolidVolume`, voxels in part coordinates. It is the same erosion, once for each tool direction, and
   the solid is what stays under all of them. Do not make the volume the only model: it has
   `VOLUME_CELLS` across the diameter against `TARGET_CELLS` along the map, so an ordinary engraving

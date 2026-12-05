@@ -132,8 +132,8 @@ cutter** (there is no tool table), and it **does not carve untrusted spans**, so
 leaves *more* material than reality, which is the recoverable direction. Each of those reaches the legend's
 solid row when it applies.
 
-A round blank is the exception to the first limit. When a cut comes within one cutter radius of the
-rotary axis, or passes it, FourSight carves the blank as **voxels** in place of the heightfield. A cut
+A round blank is the exception to the first limit. When a cut reaches the inner half of the bar, or
+passes the rotary axis, FourSight carves the blank as **voxels** in place of the heightfield. A cut
 through the bar is then open, as on the real part. The voxel model is coarser, and the solid row states
 its cell size.
 
