@@ -4,8 +4,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Current state
 
-**M0–M19 are complete.** `src/`, `tests/` and `pyproject.toml` all exist; the suite is **1860 tests**
-and **runs in one process**: `.venv/bin/pytest -q` is green (1859 passed + 1 skipped, ~26 s).
+**M0–M19 are complete.** `src/`, `tests/` and `pyproject.toml` all exist; the suite is **1864 tests**
+and **runs in one process**: `.venv/bin/pytest -q` is green (1863 passed + 1 skipped, ~26 s).
 CI ran green on Ubuntu and Windows for py3.11 and py3.12 through M5; **the M6 matrix has still not been
 run**, though the reason it was expected to fail no longer holds.
 
@@ -165,7 +165,10 @@ These are the ones that are easy to violate silently. `PLAN.md` has the reasonin
   because the profile text has neither. A program header gives the **diameter only**; `sim/stock.py`
   completes it with the extent of *all* motion along the rotary axis, so that no move is outside the
   flat ends. A shorter length lets a rapid pass with no warning. A file that was not on screen before
-  drops the stock of the previous job; a reload keeps it. The cutter stays, because no check reads it.
+  drops the stock of the previous job; a reload keeps it. A header that names exactly one tool sets
+  the cutter, to none when the carve cannot model that tool: a tool name is free text, and an unknown
+  one must never become a flat end mill. `MainWindow._settings` keeps the Z-zero answer between
+  sessions, and a test that builds its own window must give it a file of its own.
 - **`sim.stock.apply_stock` is the only way a stock enters a profile, and it must start from the
   kinematics of the profile file.** With `StockCylinder.z_zero_on_surface` the rotary axis is one radius
   below Z0, so the function replaces the Z of `centerline_offset`. The kinematics decide the geometry,

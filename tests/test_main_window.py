@@ -43,7 +43,7 @@ def profile():
 
 
 @pytest.fixture
-def window(qt_app, profile, monkeypatch):
+def window(qt_app, profile, monkeypatch, tmp_path):
     """A window with modal dialogs stubbed out, so a failure path cannot block the run.
 
     The stock dialog shows each time a file opens with no stock in its header. Its answer here is
@@ -58,6 +58,11 @@ def window(qt_app, profile, monkeypatch):
     monkeypatch.setattr(
         MainWindow, "_ask_stock", lambda self: (True, self.profile.stock, self.profile.tool)
     )
+    # A settings file of its own, or a test reads what the developer last ticked in the real one.
+    from PySide6.QtCore import QSettings
+
+    store = str(tmp_path / "settings.ini")
+    monkeypatch.setattr(MainWindow, "_settings", lambda self: QSettings(store, QSettings.IniFormat))
     try:
         return MainWindow(profile)
     except Exception as error:  # pragma: no cover - environment-dependent
@@ -1525,6 +1530,7 @@ def test_z_zero_on_the_surface_puts_the_axis_one_radius_below_z0(window, tmp_pat
     window.set_stock(replace(window.profile.stock, z_zero_on_surface=True))
     wait_for_load(window)
     assert centreline() == (0.0, 0.0, -25.0)
+    assert window._z_zero_habit() is True, "the answer was not saved for the next session"
     assert "Z zero on its surface" in window.statusBar().currentMessage()
 
     dialog = window.show_profile_dialog()
@@ -1557,6 +1563,26 @@ def test_the_cutter_comes_from_the_dialog_and_stays_for_the_next_file(
     assert window.profile.tool == ball
 
 
+def test_the_header_gives_the_cutter_and_the_saved_answer_gives_z_zero(window, tmp_path) -> None:
+    """What a new session does with a file from the Vectric wrapped post: no question at all."""
+    from foursight.machine.profile import Tool
+
+    window._settings().setValue("stock/z_zero_on_surface", True)  # ticked in an earlier session
+    job = tmp_path / "job.nc"
+    job.write_text("(9 = V-Bit {60.0\xb0 - 6 mm})\n" + WRAPPED, encoding="latin-1")
+    window.open_file_and_wait(job)
+
+    assert window.profile.tool == Tool(diameter=6.0, shape="vee", angle=60.0)
+    assert window.profile.stock.z_zero_on_surface is True
+    assert window.profile.kinematics.centerline_offset == (0.0, 0.0, -25.0)
+
+    # One tool that the carve cannot model: the V-bit of the last job must not carve this one.
+    other = tmp_path / "other.nc"
+    other.write_text("(3 = Form Tool {12 mm})\n" + WRAPPED, encoding="utf-8")
+    window.open_file_and_wait(other)
+    assert window.profile.tool is None
+
+
 def test_the_stock_dialog_gives_back_what_it_shows(qt_app, monkeypatch) -> None:
     from PySide6.QtWidgets import QDialog, QMessageBox
 
@@ -1567,8 +1593,9 @@ def test_the_stock_dialog_gives_back_what_it_shows(qt_app, monkeypatch) -> None:
     rod = StockCylinder(diameter=25.4, length=50.8, axis_min=-12.7, z_zero_on_surface=True)
     box = StockBox(min=(0.0, 0.0, -25.4), max=(50.8, 25.4, 0.0))
     ball = Tool(diameter=6.35, shape="ball")
+    vee = Tool(diameter=6.35, shape="vee", angle=60.0)
     for stock in (None, rod, box):
-        for tool in (None, ball):
+        for tool in (None, ball, vee):
             for units in ("mm", "inch"):
                 dialog = StockDialog(stock, tool, units)
                 assert (dialog.stock(), dialog.tool()) == (stock, tool)

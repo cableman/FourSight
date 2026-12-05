@@ -44,8 +44,9 @@ _SURFACE_HELP = (
 )
 _TOOL_HELP = (
     "The cutter that the solid view carves with. No check reads it. There is no tool table: one "
-    "cutter carves the whole program."
+    "cutter carves the whole program. A V-bit is carved as a sharp cone."
 )
+_CUTTERS = {"flat": "Flat end", "ball": "Ball end", "vee": "V-bit"}
 
 
 class StockDialog(QDialog):
@@ -74,8 +75,12 @@ class StockDialog(QDialog):
         self.low = [self._spin() for _ in "xyz"]
         self.high = [self._spin() for _ in "xyz"]
         self.cutter = QComboBox()
-        self.cutter.addItems(["No cutter", *(f"{shape.capitalize()} end" for shape in TOOL_SHAPES)])
+        self.cutter.addItems(["No cutter", *(_CUTTERS[shape] for shape in TOOL_SHAPES)])
         self.cutter_diameter = self._spin()
+        self.cutter_angle = QDoubleSpinBox()
+        self.cutter_angle.setRange(0.0, 180.0)
+        self.cutter_angle.setDecimals(1)
+        self.cutter_angle.setSuffix(" °")
 
         buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         buttons.accepted.connect(self.accept)
@@ -94,6 +99,7 @@ class StockDialog(QDialog):
         form.addRow(self._note(_TOOL_HELP))
         form.addRow("Cutter", self.cutter)
         form.addRow("Cutter diameter", self.cutter_diameter)
+        form.addRow("V-bit included angle", self.cutter_angle)
         form.addRow(buttons)
 
         self.shape.currentIndexChanged.connect(self._enable)
@@ -102,6 +108,7 @@ class StockDialog(QDialog):
         if tool is not None:
             self.cutter.setCurrentIndex(1 + TOOL_SHAPES.index(tool.shape))
             self.cutter_diameter.setValue(tool.diameter / self._scale)
+            self.cutter_angle.setValue(tool.angle or 0.0)
         self._enable()
 
     def stock(self) -> StockEnvelope | None:
@@ -121,7 +128,9 @@ class StockDialog(QDialog):
         index = self.cutter.currentIndex()
         if index == 0:
             return None
-        return Tool(*self._values([self.cutter_diameter]), shape=TOOL_SHAPES[index - 1])
+        shape = TOOL_SHAPES[index - 1]
+        angle = self.cutter_angle.value() if shape == "vee" else None
+        return Tool(*self._values([self.cutter_diameter]), shape=shape, angle=angle)
 
     def accept(self) -> None:
         """Close only on a real solid and a real cutter. A refusal stays on screen with its reason."""
@@ -158,7 +167,9 @@ class StockDialog(QDialog):
         self.surface_zero.setEnabled(shape == _CYLINDER and self._z_is_radial)
         for spin in self.low + self.high:
             spin.setEnabled(shape == _BOX)
-        self.cutter_diameter.setEnabled(self.cutter.currentIndex() != 0)
+        cutter = self.cutter.currentIndex()
+        self.cutter_diameter.setEnabled(cutter != 0)
+        self.cutter_angle.setEnabled(cutter != 0 and TOOL_SHAPES[cutter - 1] == "vee")
 
     def _values(self, spins) -> tuple[float, ...]:
         return tuple(spin.value() * self._scale for spin in spins)

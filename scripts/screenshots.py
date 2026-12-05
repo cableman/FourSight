@@ -73,6 +73,11 @@ def main() -> int:
     window.show()
     # The first two programs have no stock in their header, and nobody is here to answer the dialog.
     window._ask_stock = lambda: (False, None, None)
+    # A store of its own: the script ticks "Z zero is on the surface", and that answer is saved.
+    from PySide6.QtCore import QSettings
+
+    store = str(REPO / "build" / "screenshots.ini")
+    window._settings = lambda: QSettings(store, QSettings.IniFormat)
     window.open_file(REPO / "tests" / "fixtures" / "canned_cycle_span.nc")
     settle(window)
     window.editor.goto_line(9)

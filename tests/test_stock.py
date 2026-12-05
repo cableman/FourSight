@@ -14,10 +14,11 @@ from foursight.machine.profile import (
     MachineProfile,
     StockBox,
     StockCylinder,
+    Tool,
 )
 from foursight.parser.resolver import parse
 from foursight.sim.simulator import simulate
-from foursight.sim.stock import apply_stock, describe, stock_from_header
+from foursight.sim.stock import apply_stock, describe, stock_from_header, tools_from_header
 
 # The header of the Vectric wrapped-rotary post, and a path that moves along Y from 10 to 120.
 HEADER = "( Material Size)\n( X= 134.460, Z= 21.400)\n( Diameter = 42.800 mm)\n"
@@ -52,6 +53,26 @@ def test_a_header_with_no_usable_diameter_gives_no_stock() -> None:
     assert header_stock(BODY) is None
     assert header_stock("( Diameter = 42.800)\n" + BODY) is None, "no unit, so no safe reading"
     assert header_stock("( Diameter = 0.000 mm)\n" + BODY) is None
+
+
+def test_the_header_names_the_cutter() -> None:
+    vee = Tool(diameter=6.0, shape="vee", angle=60.0)
+    # The degree sign as the post writes it, and as a wrong decoder leaves it.
+    assert tools_from_header("(9 = V-Bit {60.0\xb0 - 6 mm})\r\nG21\n") == [vee]
+    assert tools_from_header("(9 = V-Bit {60.0\xc2\xb0 - 6 mm})\nG21\n") == [vee]
+    assert tools_from_header("(1 = End Mill {6 mm})\n(2 = Ball Nose {0.25 inch})\n") == [
+        Tool(diameter=6.0),
+        Tool(diameter=0.25 * INCH_TO_MM, shape="ball"),
+    ]
+    assert tools_from_header(HEADER + BODY) == []
+
+
+def test_a_tool_that_the_carve_cannot_model_is_none_and_not_a_flat_end_mill() -> None:
+    assert tools_from_header("(3 = Form Tool {12 mm})\n") == [None], "an unknown name"
+    assert tools_from_header("(1 = End Mill {6})\n") == [None], "no unit"
+    assert tools_from_header("(9 = V-Bit {6 mm})\n") == [None], "a V-bit with no angle"
+    assert tools_from_header("(4 = Radiused End Mill {6 mm})\n") == [None], "a bull nose"
+    assert tools_from_header("(5 = Tapered Ball Nose {3 mm})\n") == [None], "a cone with a ball tip"
 
 
 def test_the_description_uses_the_given_units() -> None:

@@ -237,7 +237,7 @@ StockEnvelope = StockBox | StockCylinder
 #: The cutter shapes the solid view can carve with. A shape it cannot model is refused rather than
 #: approximated by a flat end: a bull-nose carved as flat leaves square corners the part will not have,
 #: and the picture gives no hint that the shape was substituted.
-TOOL_SHAPES = ("flat", "ball")
+TOOL_SHAPES = ("flat", "ball", "vee")
 
 
 @dataclass(slots=True, frozen=True)
@@ -262,10 +262,14 @@ class Tool:
     it for each run. A diameter that is not above zero describes no cutter, and a carve with it leaves
     a blank that reads as "the program removes no material". A shape the carve cannot model is refused
     and not carved as flat.
+
+    ``angle`` is the included angle of a V-bit in degrees, and only a V-bit has one. The model is a
+    sharp cone: a V-bit with a flat on its tip cuts a little wider at the bottom than the picture.
     """
 
     diameter: float
     shape: str = "flat"
+    angle: float | None = None
 
     def __post_init__(self) -> None:
         if self.diameter <= 0.0:
@@ -274,6 +278,8 @@ class Tool:
             raise ValueError(
                 f"tool shape must be one of {', '.join(TOOL_SHAPES)}, got {self.shape!r}"
             )
+        if self.shape == "vee" and not (self.angle is not None and 0.0 < self.angle < 180.0):
+            raise ValueError(f"a V-bit needs an angle between 0 and 180 degrees, got {self.angle}")
 
     @property
     def radius(self) -> float:

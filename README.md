@@ -251,7 +251,8 @@ The numbers are in machine coordinates and in the profile's units. A **box** is 
 Z0, so its position changes with the blank. Tick *Z zero is on the surface of the blank* in the dialog,
 or give `--z-zero-on-surface` to `foursight check`. FourSight then puts the axis at minus the radius for
 this run, in place of the Z of the profile's `centerline_offset`. A stock from a program header takes
-your last answer of the session. The choice assumes a work offset with zero Z.
+the last answer you gave, and FourSight keeps that answer between sessions. The choice assumes a work
+offset with zero Z.
 
 The axis of the cylinder is not stated — it is `[kinematics].rotary_axis` through `centerline_offset`. That is the
 point rather than a shortcut: a cylinder concentric with the rotary axis is unchanged by any A rotation,
@@ -262,7 +263,9 @@ cannot be expressed.
 
 `max_plunge_feed` is unset by default, because a sane plunge rate belongs to the tool and the material.
 The stock also feeds the solid view, together with the **cutter**. The cutter is not in the profile
-either: set its diameter and its end, flat or ball, in the same dialog. No verifier rule reads it.
+either. A header that names one tool, such as `(9 = V-Bit {60.0° - 6 mm})`, sets it. You can also set
+it in the same dialog: a flat end, a ball end or a V-bit with its angle. A V-bit is carved as a sharp
+cone. No verifier rule reads the cutter.
 
 There is **no tool table**: one cutter carves the whole program, so a program that changes tools is carved
 wrongly wherever the other tool cut, and the legend says so. Unset, the solid view is unavailable and

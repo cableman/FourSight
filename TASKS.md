@@ -2363,6 +2363,10 @@ each run has the design.
       `MainWindow.set_tool` runs the carve again.
 - [x] **T19.3 — the section toggle leaves the profile editor.** `Group.toggle`, the whole-section
       `Edit` and the toggle branches of `_GroupEditor` had no section left to serve.
+- [x] **T19.4 — the Z-zero answer outlives the session.** `QSettings`, behind
+      `MainWindow._settings` so that a test uses a file of its own.
+- [x] **T19.5 — the cutter from the header, and the V-bit.** `sim.stock.tools_from_header`, and a
+      `vee` shape with an included angle in `Tool`, `bottom_offset` and the stock dialog.
 
 ---
 

@@ -1114,12 +1114,22 @@ also switches a solid view of the old blank off.
   replaces the Z of the centreline with minus the radius. It always starts from the kinematics of the
   profile file, which `MainWindow._file_kinematics` keeps, or a second blank moves an axis that the
   first blank moved already. The header does not state the choice, so a header stock takes the last
-  answer of the session. **Limits:** the value assumes a work offset with zero Z, the session does not
-  save the answer, and under a rotary axis along Z the choice is cleared because Z is not radial.
+  answer that the user gave. Where one zeroes Z is a habit of the operator, so `QSettings` keeps the
+  answer between sessions; `MainWindow._settings` is a method so that a test uses a file of its own.
+  **Limits:** the value assumes a work offset with zero Z, and under a rotary axis along Z the choice
+  is cleared because Z is not radial.
 - **The cutter.** `[tool]` left the profile for the reason `[stock]` did. The same dialog sets it, and
   `MachineProfile.tool` carries it. Only the solid view reads it, so a change runs the carve again and
-  nothing else. The cutter stays when a new file opens: no check reads it, and the dialog shows it.
-  The CLI has no flag for it, because the CLI does not carve.
+  nothing else. The CLI has no flag for it, because the CLI does not carve.
+- **The cutter from the header.** The Vectric post writes one line for each tool, for example
+  `(9 = V-Bit {60.0° - 6 mm})`. `sim.stock.tools_from_header` reads the shape from the name and the
+  diameter, with its mandatory unit, from the braces. The name is free text from the tool database, so
+  an unknown name is no cutter, and never a flat end mill in its place. A header with exactly one tool
+  sets the cutter, also to none. A header with no tool or with more than one leaves the cutter as it
+  is, because the carve has one cutter and the dialog shows which.
+- **The V-bit.** The file that started M18 names a V-bit, so `Tool` has a third shape, `vee`, with an
+  included `angle`. `bottom_offset` carves it as a sharp cone, `d / tan(angle / 2)`. A real V-bit with
+  a flat on its tip cuts a little wider at the bottom than the picture.
 
 ### Unsupported motion codes (v1)
 
@@ -1377,6 +1387,7 @@ The blank is a property of the job, not of the machine, so it leaves the profile
 - `StockCylinder.z_zero_on_surface`, `sim.stock.apply_stock`, the checkbox and `--z-zero-on-surface`
 - `[tool]` removed from the profile; the stock dialog sets the cutter
 - The section toggle of the profile editor removed, because no section uses it
+- The Z-zero answer saved between sessions; the cutter read from the header; a V-bit shape
 - **Done when:** a 42.8 mm blank under a profile written for 52 mm is checked and carved about its own
   axis, and a profile with no `[tool]` shows a solid after the dialog gave a cutter
 

@@ -21,7 +21,7 @@ from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
 
-from PySide6.QtCore import QDeadlineTimer, QEventLoop, Qt, QThread
+from PySide6.QtCore import QDeadlineTimer, QEventLoop, QSettings, Qt, QThread
 from PySide6.QtGui import QAction, QKeySequence
 from PySide6.QtWidgets import (
     QApplication,
@@ -59,7 +59,7 @@ from foursight.machine.profile import (
     default_profile_path,
 )
 from foursight.machine.profile_doc import ProfileDocument
-from foursight.sim.stock import apply_stock, describe, stock_from_header
+from foursight.sim.stock import apply_stock, describe, stock_from_header, tools_from_header
 
 GCODE_FILTER = "G-code (*.nc *.ngc *.gcode *.tap *.cnc);;All files (*)"
 _BANNER_STYLE = "background: #7a2a12; color: #ffe9c9; padding: 5px 9px; font-weight: 600;"
@@ -423,28 +423,42 @@ class MainWindow(QMainWindow):
     #: rotary axis of `self.profile`. None while the two are the same.
     _file_kinematics: Kinematics | None = None
 
-    def _choose_stock(self, program: OpenedProgram) -> None:
-        """Set the stock for a file that was not on screen before.
+    def _settings(self) -> QSettings:
+        """The store for what the operator answers once and not for each job.
 
-        The program header is the first source. With no header value the window asks, and no answer
-        means no stock: the blank of the previous job must not judge this program. The cutter stays,
-        because only the solid view reads it and the user sees it in the dialog.
+        A method so that a test can give the window a file of its own. A test that read the real
+        store would pass or fail on what the developer last ticked.
         """
-        stock = stock_from_header(
-            program.loaded.text, program.simulation.store, self.profile.kinematics
-        )
+        return QSettings("FourSight", "FourSight")
+
+    def _z_zero_habit(self) -> bool:
+        """The last answer to "Z zero is on the surface". Where one zeroes Z is a habit of the
+        operator and not a property of one blank, so it outlives the session."""
+        return self._settings().value("stock/z_zero_on_surface", False, type=bool)
+
+    def _choose_stock(self, program: OpenedProgram) -> None:
+        """Set the stock and the cutter for a file that was not on screen before.
+
+        The program header is the first source. With no header stock the window asks, and no answer
+        means no stock: the blank of the previous job must not judge this program. A header that
+        names exactly one tool sets the cutter, also to "none" when the carve cannot model that
+        tool. With any other header the cutter stays, and the user sees it in the dialog.
+        """
+        text = program.loaded.text
+        tools = tools_from_header(text)
+        if len(tools) == 1:
+            self.set_tool(tools[0])
+        stock = stock_from_header(text, program.simulation.store, self.profile.kinematics)
         # The header gives the diameter only. The status bar says so, or the length reads as a fact
         # about the blank.
         origin = "" if stock is None else " (diameter from the header, length from the toolpath)"
-        previous = self.profile.stock
         if stock is None:
             accepted, stock, tool = self._ask_stock()
             if accepted:
                 self.set_tool(tool)
-        elif isinstance(previous, StockCylinder):
-            # Where the operator zeroes Z is a habit and not a property of one blank. The header
-            # does not state it, so the last answer stands.
-            stock = replace(stock, z_zero_on_surface=previous.z_zero_on_surface)
+        else:
+            # The header does not say where Z zero is, so the last answer stands.
+            stock = replace(stock, z_zero_on_surface=self._z_zero_habit())
         self.set_stock(stock, origin)
 
     def prompt_for_stock(self) -> None:
@@ -467,6 +481,8 @@ class MainWindow(QMainWindow):
             z_is_radial=self.profile.kinematics.rotary_axis != "z",
             parent=self,
         )
+        if not isinstance(self.profile.stock, StockCylinder):
+            dialog.surface_zero.setChecked(self._z_zero_habit())
         if dialog.exec() != StockDialog.Accepted:
             return False, None, None
         return True, dialog.stock(), dialog.tool()
@@ -479,6 +495,9 @@ class MainWindow(QMainWindow):
         surface also moves the rotary axis, which changes the geometry, so the full reload is the
         correct path and not only the available one.
         """
+        if isinstance(stock, StockCylinder) and not origin:
+            # The user gave this stock, so its Z zero is the answer to remember.
+            self._settings().setValue("stock/z_zero_on_surface", stock.z_zero_on_surface)
         self._stock_origin = origin
         if stock == self.profile.stock:
             return

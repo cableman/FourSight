@@ -156,7 +156,7 @@ def bottom_offset(distance: np.ndarray, tool: Tool) -> np.ndarray:
 
     The structuring element of the erosion, and the only place the cutter's shape is interpreted. A flat
     end mill reaches its tip depth everywhere inside the radius; a ball nose rises away from the tip as
-    ``r - sqrt(r**2 - d**2)``.
+    ``r - sqrt(r**2 - d**2)``; a V-bit is a cone, which rises as ``d / tan(angle / 2)``.
     """
     d = np.asarray(distance, dtype=np.float64)
     if tool.shape == "ball":
@@ -164,6 +164,8 @@ def bottom_offset(distance: np.ndarray, tool: Tool) -> np.ndarray:
         # otherwise be a NaN, and one NaN in a min-reduction silently poisons every cell it reaches.
         inside = np.clip(d, 0.0, tool.radius)
         return tool.radius - np.sqrt(tool.radius**2 - inside**2)
+    if tool.shape == "vee":
+        return d / np.tan(np.radians(tool.angle / 2.0))
     return np.zeros_like(d)
 
 

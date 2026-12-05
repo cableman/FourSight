@@ -75,6 +75,14 @@ def test_a_ball_tool_never_produces_a_nan_just_past_its_radius():
     assert np.all(np.isfinite(bottom_offset(just_past, tool)))
 
 
+def test_a_v_bit_rises_as_a_cone():
+    """A 90 degree cone rises one for one, and a 60 degree cone rises faster."""
+    distances = np.linspace(0.0, 3.0, 7)
+    assert np.allclose(bottom_offset(distances, Tool(6.0, "vee", angle=90.0)), distances)
+    steep = bottom_offset(distances, Tool(6.0, "vee", angle=60.0))
+    assert np.allclose(steep, distances * np.sqrt(3.0))
+
+
 # ---------------------------------------------------------------------------- a single straight cut
 
 
