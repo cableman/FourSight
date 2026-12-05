@@ -17,7 +17,7 @@ from foursight.machine.profile import (
     Tool,
 )
 from foursight.sim.segments import Kind, SegmentBuilder, SegmentStore
-from foursight.sim.solid import SolidError, bottom_offset, carve
+from foursight.sim.solid import SolidError, SolidVolume, bottom_offset, carve
 
 # A 100 x 80 blank, 20 mm thick, top face at Z0 — the shape the shipped profile documents.
 BLANK = StockBox(min=(0.0, 0.0, -20.0), max=(100.0, 80.0, 0.0))
@@ -314,14 +314,20 @@ def test_a_cylinder_carve_without_part_coordinates_is_refused():
         carve(store, rotary_profile())
 
 
-def test_a_cylinder_radius_is_never_negative():
+def test_a_full_turn_far_past_the_axis_parts_the_bar():
+    """A radial map could only clamp this at zero and leave a thread of material on the axis."""
     from foursight.machine.kinematics import apply_display_transform
 
     profile = rotary_profile()
     store = wrapped_store(-100.0)  # straight through the centreline and out the far side
     apply_display_transform(store, profile.kinematics)
-    field = carve(store, profile)
-    assert field.height.min() >= 0.0
+    volume = carve(store, profile)
+
+    def layer(axial: float) -> np.ndarray:
+        return volume.solid[:, :, int(axial / volume.pitch)]
+
+    assert not layer(75.0).any(), "the bar is still joined where the cutter went round"
+    assert layer(60.0).any()
 
 
 def test_an_untouched_cylinder_keeps_the_blank_radius():
@@ -366,3 +372,76 @@ def test_cylinder_points_lie_on_the_carved_radius_about_the_centreline():
     # And the axial coordinate spans the blank.
     assert points[..., 1].min() == pytest.approx(0.0)
     assert points[..., 1].max() >= 150.0 - field.cell[1]
+
+
+# ------------------------------------------------------------- a cut that passes the rotary axis
+
+
+def slot_past_the_axis(angle: float = 0.0):
+    """A 6 mm slot along the bar, cut 4 mm past the rotary axis with the table at ``angle``.
+
+    The centreline is at machine Z-26, so a tip at Z-30 is 4 mm beyond it. A radial map cannot hold
+    that cut: the far side is cut from the inside.
+    """
+    from foursight.machine.kinematics import apply_display_transform
+
+    profile = rotary_profile()
+    builder = SegmentBuilder()
+    builder.add_segment(
+        np.array([0.0, 40.0, -30.0]),
+        np.array([0.0, 110.0, -30.0]),
+        Kind.FEED,
+        1,
+        rot_start=angle,
+        rot_end=angle,
+    )
+    store = builder.finalize()
+    apply_display_transform(store, profile.kinematics)
+    return carve(store, profile)
+
+
+def is_solid(volume: SolidVolume, along_tool: float, across: float, axial: float) -> bool:
+    """Whether material is left at a point, in mm from the axis. At A0 the tool is along `first`."""
+    half = volume.solid.shape[0] // 2
+    i = int(np.floor(along_tool / volume.pitch)) + half
+    j = int(np.floor(across / volume.pitch)) + half
+    k = int(np.floor((axial - volume.axis_min) / volume.pitch))
+    return bool(volume.solid[i, j, k])
+
+
+def test_a_cut_past_the_axis_goes_through_to_the_far_side():
+    volume = slot_past_the_axis()
+    assert isinstance(volume, SolidVolume) and volume.carved
+    assert volume.part_coordinates
+
+    assert not is_solid(volume, 20.0, 0.0, 75.0), "the near side, where the tool came in"
+    assert not is_solid(volume, 0.2, 0.2, 75.0), "the axis itself"
+    assert not is_solid(volume, -3.0, 0.0, 75.0), "3 mm past the axis, inside the 4 mm reach"
+    assert is_solid(volume, -6.0, 0.0, 75.0), "beyond the tip"
+    assert is_solid(volume, 0.2, 5.0, 75.0), "beside the slot"
+    assert not is_solid(volume, 0.2, 2.0, 75.0), "inside the 3 mm half width"
+    assert is_solid(volume, 20.0, 0.0, 20.0), "before the slot starts"
+    assert any("voxel" in note for note in volume.notes)
+
+
+def test_the_volume_turns_with_the_table_and_in_the_right_direction():
+    """The tool direction comes from A and the tip from the part coordinates. With the sign of A
+    wrong the two disagree, and the cut comes out 8 mm too shallow."""
+    straight = slot_past_the_axis(0.0)
+    turned = slot_past_the_axis(90.0)
+    left = np.count_nonzero(straight.solid)
+    assert np.count_nonzero(turned.solid) == pytest.approx(left, rel=0.01)
+    # A table at +90 turns the part, so in the part the tool comes in from the other radial column.
+    assert not is_solid(turned, 0.2, -20.0, 75.0)
+    assert is_solid(turned, 20.0, 0.2, 75.0)
+    assert is_solid(turned, 0.2, 20.0, 75.0), "a mirrored carve cuts this side and not the other"
+
+
+def test_a_cut_that_stays_clear_of_the_axis_is_still_a_radial_map():
+    """The radial map is the finer model, so the volume takes over only where the map is wrong."""
+    from foursight.machine.kinematics import apply_display_transform
+
+    profile = rotary_profile()
+    store = wrapped_store(-2.0)
+    apply_display_transform(store, profile.kinematics)
+    assert carve(store, profile).kind == "cylinder"

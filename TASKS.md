@@ -2370,7 +2370,19 @@ each run has the design.
 
 ---
 
-**Project status: M0–M19 complete except T0.8/T0.9**, which need a clean Windows VM to launch the bundle on.
+## M20 — A cut through the rotary axis
+
+**Why this exists.** The cutout that started M18 cuts 2.6 mm past the axis, and the radial map showed a
+solid centre where the part is cut through. `PLAN.md` § Solid view has the design.
+
+- [x] **T20.1 — `SolidVolume`.** `sim/solid.py` carves a round blank as voxels when the tip comes
+      within one cutter radius of the axis: one eroded heightfield for each tool direction.
+- [x] **T20.2 — the voxel mesh.** `gui/solid_mesh.py` draws the voxel boundary, with normals and
+      positions smoothed from the blurred occupancy.
+
+---
+
+**Project status: M0–M20 complete except T0.8/T0.9**, which need a clean Windows VM to launch the bundle on.
 Everything still owed — that gate, one defect and two owed items — is in **`OPEN.md`**.
 
 ---

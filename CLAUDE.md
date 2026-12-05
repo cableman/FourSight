@@ -4,8 +4,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Current state
 
-**M0–M19 are complete.** `src/`, `tests/` and `pyproject.toml` all exist; the suite is **1864 tests**
-and **runs in one process**: `.venv/bin/pytest -q` is green (1863 passed + 1 skipped, ~26 s).
+**M0–M20 are complete.** `src/`, `tests/` and `pyproject.toml` all exist; the suite is **1869 tests**
+and **runs in one process**: `.venv/bin/pytest -q` is green (1868 passed + 1 skipped, ~26 s).
 CI ran green on Ubuntu and Windows for py3.11 and py3.12 through M5; **the M6 matrix has still not been
 run**, though the reason it was expected to fail no longer holds.
 
@@ -250,6 +250,16 @@ These are the ones that are easy to violate silently. `PLAN.md` has the reasonin
   square of the radius *in cells*; fixing the cell size lets a large cutter build a 125,000-offset kernel
   and hang. Both the carve and the mesh **wrap the angular seam**; either one left open leaves a defect
   exactly one tool radius wide at exactly one angle, which reads as a feature of the user's program.
+- **A round blank has two solid models, and the tip's distance from the rotary axis picks one.** A
+  radial map holds one radius for each angle, so it cannot hold a cut that comes within a cutter radius
+  of the axis or passes it: it showed a solid centre where the part is cut through. That case returns a
+  `SolidVolume`, voxels in part coordinates. It is the same erosion, once for each tool direction, and
+  the solid is what stays under all of them. Do not make the volume the only model: it has
+  `VOLUME_CELLS` across the diameter against `TARGET_CELLS` along the map, so an ordinary engraving
+  would lose most of its detail. The tool direction comes from A (−A for a table, +A for a head) and
+  the tip from `lin_part`; a wrong sign still gives a plausible solid, and
+  `test_the_volume_turns_with_the_table_and_in_the_right_direction` is what catches it. `_sample_chunks`
+  measures its step on the three position columns only, because the fourth column it carries is degrees.
 - **The legend reads its labels and colours off the `Batch` objects, and never restates the palette.**
   `build_batches` already emits `"feed (unverified)"` and the exact RGBA handed to GL; `legend.py`
   capitalises the label for display and owns no second table. That is also why `HIGHLIGHT_COLOR` and

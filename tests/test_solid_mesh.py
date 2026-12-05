@@ -233,3 +233,46 @@ def test_pocket_walls_facing_different_ways_are_shaded_differently():
 
     walls = shade(np.array([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [-1.0, 0.0, 0.0]]))
     assert len(set(walls[:, 0].tolist())) == 3
+
+
+# --------------------------------------------------------------------------------- a voxel volume
+
+
+def volume_mesh():
+    """A slot cut 4 mm past the rotary axis, which only the voxel model can hold."""
+    profile = MachineProfile(
+        stock=CYLINDER,
+        tool=Tool(diameter=6.0),
+        kinematics=Kinematics(
+            rotary_mount="table", rotary_axis="y", centerline_offset=(0.0, 0.0, -26.0)
+        ),
+    )
+    builder = SegmentBuilder()
+    builder.add_segment(np.array([0.0, 40.0, -30.0]), np.array([0.0, 110.0, -30.0]), Kind.FEED, 1)
+    store = builder.finalize()
+    apply_display_transform(store, profile.kinematics)
+    volume = carve(store, profile)
+    return volume, build_mesh(volume)
+
+
+def test_a_volume_mesh_is_closed():
+    """Each edge of a closed surface belongs to an even number of triangles. An odd count is a hole."""
+    _, mesh = volume_mesh()
+    assert mesh.faces.max() < mesh.vertices.shape[0]
+    edges = np.sort(mesh.faces[:, [0, 1, 1, 2, 2, 0]].reshape(-1, 2), axis=1)
+    _, counts = np.unique(edges, axis=0, return_counts=True)
+    assert np.all(counts % 2 == 0)
+
+
+def test_a_volume_mesh_is_round_and_lit_from_outside():
+    """Voxels alone are a stack of blocks. The smoothing must give a round bar its radius back, and
+    normals that point out of it."""
+    volume, mesh = volume_mesh()
+    # The uncut end of the bar, away from the slot and from the end face.
+    band = (mesh.vertices[:, 1] > 5.0) & (mesh.vertices[:, 1] < 30.0)
+    radial = mesh.vertices[band][:, [0, 2]] - np.array([0.0, -26.0])
+    radius = np.linalg.norm(radial, axis=1)
+    assert np.all(np.abs(radius - CYLINDER.radius) < volume.pitch), "the surface is not on the bar"
+    assert np.abs(radius - CYLINDER.radius).mean() < 0.25 * volume.pitch, "still a stack of blocks"
+    outward = np.sum(mesh.normals[band][:, [0, 2]] * radial, axis=1) / radius
+    assert outward.min() > 0.9

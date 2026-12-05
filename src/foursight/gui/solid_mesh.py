@@ -32,7 +32,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from foursight.gui.legend import SOLID_COLOR
-from foursight.sim.solid import SolidField
+from foursight.sim.solid import SolidField, SolidVolume
 
 #: GL wants float32; the field is float64 for the same reason `SegmentStore` is. Converted once, here.
 GL_DTYPE = np.float32
@@ -94,8 +94,10 @@ def shade(normals: np.ndarray, base=SOLID_COLOR) -> np.ndarray:
     return colors.astype(GL_DTYPE, copy=False)
 
 
-def build_mesh(field: SolidField) -> SolidMesh | None:
+def build_mesh(field: SolidField | SolidVolume) -> SolidMesh | None:
     """Triangulate ``field`` into a closed solid, or None when there is nothing to draw."""
+    if isinstance(field, SolidVolume):
+        return _volume_mesh(field)
     nu, nv = field.height.shape
     if nu < 2 or nv < 2:
         return None
@@ -122,6 +124,107 @@ def build_mesh(field: SolidField) -> SolidMesh | None:
         normals=all_normals.astype(GL_DTYPE, copy=False),
         colors=shade(all_normals),
     )
+
+
+# ------------------------------------------------------------------------------- a voxel volume
+
+
+def _volume_mesh(volume: SolidVolume) -> SolidMesh | None:
+    """The boundary of a voxel solid, smoothed so that a round bar does not read as a stack of blocks.
+
+    The faces are the cell faces between a solid voxel and an empty one, which is closed by
+    construction. Blocks alone give a correct solid that looks wrong: each face has an axis-aligned
+    normal, so a round surface is lit as terraces. Two steps repair that, and both read one field,
+    the occupancy blurred over one cell:
+
+    - the **normal** of a vertex is the downhill direction of that field, so it turns smoothly round
+      a curve and stays exact on a flat face;
+    - the **position** of a vertex moves along its normal to where the field is one half, by at most
+      one cell. A flat face does not move at all, because the field is one half on it already.
+
+    The cost is that an edge is rounded over about one cell, which the solid's note states.
+    """
+    solid = volume.solid
+    if not solid.any():
+        return None
+    ni, nj, nk = solid.shape
+    padded = np.pad(solid, 1)
+
+    density = _blur(padded.astype(np.float32))
+    # A lattice corner touches eight voxels, and takes their mean.
+    corners = sum(
+        density[di : di + ni + 1, dj : dj + nj + 1, dk : dk + nk + 1]
+        for di in (0, 1)
+        for dj in (0, 1)
+        for dk in (0, 1)
+    ) / np.float32(8.0)
+    gradient = np.stack(np.gradient(corners), axis=-1)
+    steepness = np.linalg.norm(gradient, axis=-1)
+
+    quads = np.concatenate(list(_boundary_quads(padded, (ni, nj, nk))))
+    used, compact = np.unique(quads, return_inverse=True)
+    compact = compact.reshape(-1, 4)
+
+    slope = steepness.ravel()[used]
+    normals = -gradient.reshape(-1, 3)[used].astype(np.float64)
+    _normalize(normals)
+    shift = np.zeros_like(slope, dtype=np.float64)
+    np.divide(corners.ravel()[used] - 0.5, slope, out=shift, where=slope > 0.0)
+    cells = (
+        np.stack(np.unravel_index(used, corners.shape), axis=1)
+        + normals * np.clip(shift, -1.0, 1.0)[:, None]
+    )
+
+    first, second = volume.radial
+    vertices = np.empty_like(cells)
+    vertices[:, first] = volume.centerline[first] + (cells[:, 0] - ni / 2) * volume.pitch
+    vertices[:, second] = volume.centerline[second] + (cells[:, 1] - nj / 2) * volume.pitch
+    vertices[:, volume.axial] = volume.axis_min + cells[:, 2] * volume.pitch
+    world_normals = np.empty_like(normals)
+    world_normals[:, first] = normals[:, 0]
+    world_normals[:, second] = normals[:, 1]
+    world_normals[:, volume.axial] = normals[:, 2]
+
+    faces = np.concatenate([compact[:, [0, 1, 2]], compact[:, [0, 2, 3]]])
+    return SolidMesh(
+        vertices=vertices.astype(GL_DTYPE, copy=False),
+        faces=faces.astype(INDEX_DTYPE, copy=False),
+        normals=world_normals.astype(GL_DTYPE, copy=False),
+        colors=shade(world_normals),
+    )
+
+
+def _blur(field: np.ndarray) -> np.ndarray:
+    """The mean over each cell and its two neighbours, along each axis in turn.
+
+    `np.roll` wraps, and that is harmless here: the caller pads the solid with one empty cell on each
+    side, so the cell that wraps round is empty on both ends.
+    """
+    for axis in range(field.ndim):
+        field = (field + np.roll(field, 1, axis=axis) + np.roll(field, -1, axis=axis)) / 3.0
+    return field
+
+
+def _boundary_quads(padded: np.ndarray, shape: tuple[int, int, int]):
+    """``(Q, 4)`` lattice-corner indices for each cell face between a solid voxel and an empty one."""
+    ni, nj, nk = shape
+    solid = padded[1:-1, 1:-1, 1:-1]
+    lattice = (ni + 1, nj + 1, nk + 1)
+    # The four corners of a face, as offsets along the two axes that the face spans.
+    ring = ((0, 0), (1, 0), (1, 1), (0, 1))
+    for axis in range(3):
+        others = [other for other in range(3) if other != axis]
+        for side in (0, 1):
+            neighbour = np.roll(padded, -1 if side else 1, axis=axis)[1:-1, 1:-1, 1:-1]
+            cell = np.stack(np.nonzero(solid & ~neighbour), axis=1)
+            corners = []
+            for a, b in ring:
+                corner = cell.copy()
+                corner[:, axis] += side
+                corner[:, others[0]] += a
+                corner[:, others[1]] += b
+                corners.append(np.ravel_multi_index(corner.T, lattice))
+            yield np.stack(corners, axis=1)
 
 
 # ------------------------------------------------------------------------------------ the surface

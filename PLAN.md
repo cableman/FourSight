@@ -1823,6 +1823,30 @@ flips `Part coordinates` to match rather than drawing a surface where the part i
 angular axis wraps in both the carve and the mesh; leaving it open puts an uncut stripe exactly one tool
 radius wide down the part, which reads as a feature of the program.
 
+**A cut near the rotary axis is a volume, not a radial map (M20).** A radial map has one radius for
+each angle. A cutter near the axis spans most angles at once, and one that passes the axis cuts the far
+side from the inside, so the map showed a deep groove with a solid centre where the real part is cut
+through. The file that showed this is a V-bit cutout to 2.6 mm past the axis. When the tool tip comes
+within one cutter radius of the axis, `carve` returns a `SolidVolume`: boolean voxels in part
+coordinates, `VOLUME_CELLS` across the diameter.
+
+- **The erosion is still the algorithm.** Seen along one tool direction the cut *is* a heightfield:
+  the deepest tip over the plane across the tool, eroded by the cutter's bottom. The solid is what
+  stays under the heightfields of all directions at once. Directions are binned to one cell of arc at
+  the rim, and each tool position keeps its place and takes the direction of its bin.
+- **Only the deepest tip of a cell matters**, because a cutter moved further along its own axis removes
+  all that it removed before. The count of tool positions therefore follows the grid and not the path.
+  Each run of positions along the axis is eroded in a window of its own, so a helix costs little.
+- **The tool direction comes from A and the tip from `lin_part`.** A table turns the tool by −A in the
+  part, a head by +A. A test carves the same slot at A0 and A90 and compares, because a wrong sign gives
+  a plausible solid with the cut 8 mm too shallow.
+- **The mesh is the voxel boundary, smoothed.** Blocks are lit as terraces. Normals and a move of at
+  most one cell both come from the occupancy blurred over one cell, so a round bar is round and a flat
+  face stays flat. An edge is rounded over about one cell, and the solid's note says so.
+- **Limits.** The volume is coarser than the radial map, so the map keeps every cut it can hold. A
+  radial map of a deep cut that stays clear of the axis still shows the groove too narrow at depth.
+  Under a rotary axis along Z the tool is parallel to the axis, and the radial map is used as before.
+
 **Two independent toggles**, `View → Solid view` (Ctrl+D) and `View → Toolpath` (Ctrl+T). Ctrl+P stays
 `Part coordinates`. Lines over a solid is the useful combination for asking *which move left that mark*,
 and lines alone is what the application has always been, so neither toggle may imply the other.

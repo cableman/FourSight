@@ -132,6 +132,11 @@ cutter** (there is no tool table), and it **does not carve untrusted spans**, so
 leaves *more* material than reality, which is the recoverable direction. Each of those reaches the legend's
 solid row when it applies.
 
+A round blank is the exception to the first limit. When a cut comes within one cutter radius of the
+rotary axis, or passes it, FourSight carves the blank as **voxels** in place of the heightfield. A cut
+through the bar is then open, as on the real part. The voxel model is coarser, and the solid row states
+its cell size.
+
 The stock shape decides the frame, not the user. A box is a top-down Z map in machine coordinates and is
 **refused** once a table-mounted program moves A; a cylinder is a radial map in part coordinates, which is
 stationary under rotation. So switching the solid on flips `Part coordinates` to match, and changing the frame
@@ -398,7 +403,7 @@ mirrored wrap.
 
 ## Status
 
-M0–M19 complete. **`OPEN.md` lists everything still owed** — one gate, one defect and two owed items,
+M0–M20 complete. **`OPEN.md` lists everything still owed** — one gate, one defect and two owed items,
 each with its evidence and what closing it takes. The gaps that are deliberate design decisions rather
 than debt, all reasoned out in `PLAN.md`:
 

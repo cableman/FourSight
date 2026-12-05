@@ -40,7 +40,7 @@ from foursight.gui.solid_mesh import build_mesh
 from foursight.gui.timeline import Timeline
 from foursight.sim.segments import SegmentStore
 from foursight.sim.simulator import Simulation
-from foursight.sim.solid import SolidField
+from foursight.sim.solid import SolidField, SolidVolume
 
 # Every batch draws at width 1.0. Not a stylistic choice: see the module docstring.
 LINE_WIDTH = 1.0
@@ -221,7 +221,7 @@ class ToolpathViewport(GLViewWidget):
         self._solid: gl.GLMeshItem | None = None
         #: The carved field currently on screen, or None. Held so the legend can read its caveats and
         #: `set_store` can drop a solid that belonged to the previous program.
-        self.solid_field: SolidField | None = None
+        self.solid_field: SolidField | SolidVolume | None = None
         #: Whether the user wants the lines. Independent of the solid: either, both or neither may be on.
         self.toolpath_visible = True
         self.batches: list[Batch] = []
@@ -353,7 +353,7 @@ class ToolpathViewport(GLViewWidget):
 
     # ------------------------------------------------------------------ carved solid (T12.5)
 
-    def set_solid(self, field: SolidField) -> None:
+    def set_solid(self, field: SolidField | SolidVolume) -> None:
         """Draw ``field`` as a shaded solid, replacing any solid already on screen.
 
         Rebuilt wholesale rather than updated through `setData`, for `_rebuild_items`' reason: the vertex

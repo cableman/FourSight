@@ -59,6 +59,16 @@ rotary axis is rotation-invariant and a box is not.**
 The cylinder carve treats the removal footprint as a disc of the tool radius on the *unrolled* surface.
 That is exact where the tool axis is radial — the ordinary wrapped-machining case, tool over top dead
 centre — and loosens as the contact point moves off it. Stated, not hidden.
+
+## Near the rotary axis, a volume
+
+A radial map has one radius for each angle, and near the axis that is the wrong shape of answer. A
+cutter there spans most angles at once, and a cutter that passes the axis cuts the far side from the
+inside. So when the tip comes within one cutter radius of the axis, `carve` returns a `SolidVolume`:
+voxels in part coordinates. The algorithm does not change. Seen along one tool direction the cut is
+a heightfield, eroded by the cutter's bottom as before, and the solid is what stays under the
+heightfields of all directions together. The cost is resolution: `VOLUME_CELLS` across the diameter,
+against `TARGET_CELLS` along a radial map. The radial map therefore keeps every cut it can hold.
 """
 
 from collections.abc import Sequence
@@ -85,6 +95,13 @@ CELL_FRACTION = 0.5
 #: Samples materialised at once. Purely a memory bound — the samples are scattered chunk by chunk, and
 #: the step is never coarsened to fit, because coarsening is what produces the ridges above.
 CHUNK_SAMPLES = 1 << 21
+#: Voxels across the diameter of a round blank, for the volume model. The cost of the carve rises
+#: with the cube of this number when a program cuts at all angles, and the mesh with its square.
+VOLUME_CELLS = 96
+#: The most voxels a volume may have. A long thin bar at `VOLUME_CELLS` across is tens of millions of
+#: cells, and the mesh needs several float arrays of that size. Past this bound the cells grow, and
+#: the solid's note states their size.
+VOLUME_MAX_VOXELS = 4_000_000
 
 
 class SolidError(Exception):
@@ -329,6 +346,13 @@ def _carve_cylinder(
     axial, radial = axis_columns(profile.kinematics.rotary_axis)
     centerline = tuple(float(value) for value in profile.kinematics.centerline_offset)
 
+    reach = _deepest_reach(store, profile, cutting)
+    if reach is not None and reach < tool.radius:
+        # A radial map holds one radius for each angle. A cutter this near the axis spans most
+        # angles at once, and one that passes the axis cuts the far side from the inside. Neither
+        # is a radius, so this case goes to the model that can hold it.
+        return _carve_volume(store, profile, stock, tool, cutting, notes)
+
     length = stock.length
     cell_v = _cell_size(length, tool.radius, target_cells)
     # Angular cells sized so their arc length at the blank's surface matches the axial cell, which keeps
@@ -371,6 +395,212 @@ def _carve_cylinder(
         part_coordinates=True,
         notes=notes,
     )
+
+
+# ------------------------------------------------------------------------------- the volume carve
+
+
+@dataclass(frozen=True, slots=True)
+class SolidVolume:
+    """A round blank as voxels, for a cut that a radial map cannot hold.
+
+    ``solid[i, j, k]`` is True where material is left. ``i`` and ``j`` run along the two radial columns
+    and ``k`` along the rotary axis, all in **part** coordinates, with cubic cells of ``pitch``. The
+    centre of the ``i, j`` plane is the rotary centreline.
+
+    The model is the same idea as the heightfield, applied once for each tool direction. Seen along the
+    tool, the cut *is* a heightfield: the deepest tip position over a plane, eroded by the cutter's
+    bottom. The solid is what stays under all of those heightfields at the same time. A cut through the
+    axis, a cavity near it and an undercut are all cases of that rule, with no special treatment.
+    """
+
+    solid: np.ndarray  # (2h, 2h, na) bool
+    pitch: float
+    axis_min: float
+    axial: int
+    radial: tuple[int, int]
+    centerline: tuple[float, float, float]
+    #: Whether anything was removed at all, as `SolidField.carved` says for a heightfield.
+    carved: bool
+    notes: tuple[str, ...] = ()
+    kind: str = "volume"
+    part_coordinates: bool = True
+
+
+def _tool_angle(degrees: np.ndarray, profile: MachineProfile) -> np.ndarray | None:
+    """The direction of the tool body in the radial plane, in radians, at rotary angle ``degrees``.
+
+    Measured as ``arctan2(second, first)`` over the radial columns, the same as every other angle
+    here. The tool body is along machine +Z. A table turns the part by +A, so in part coordinates the
+    tool turns by −A; a head turns the tool by +A. None under a rotary axis along Z: the tool is then
+    parallel to the axis and has no direction in the radial plane.
+    """
+    _, radial = axis_columns(profile.kinematics.rotary_axis)
+    if 2 not in radial:
+        return None
+    base = 0.0 if radial[0] == 2 else 90.0
+    sign = -1.0 if profile.kinematics.rotary_mount == "table" else 1.0
+    return np.radians(base + sign * degrees)
+
+
+def _deepest_reach(
+    store: SegmentStore, profile: MachineProfile, cutting: np.ndarray
+) -> float | None:
+    """How near the tool tip comes to the rotary axis, measured along the tool. Negative past it.
+
+    Read at the ends of the cutting segments, which is where a plunge ends. None when nothing cuts
+    or when the tool is parallel to the axis.
+    """
+    selected = np.flatnonzero(cutting)
+    angle = _tool_angle(store.rot[selected].reshape(-1), profile)
+    if angle is None or selected.size == 0:
+        return None
+    _, radial = axis_columns(profile.kinematics.rotary_axis)
+    centerline = profile.kinematics.centerline_offset
+    points = store.lin_part[selected].reshape(-1, 3)
+    first = points[:, radial[0]] - centerline[radial[0]]
+    second = points[:, radial[1]] - centerline[radial[1]]
+    return float(np.min(first * np.cos(angle) + second * np.sin(angle)))
+
+
+def _carve_volume(
+    store: SegmentStore,
+    profile: MachineProfile,
+    stock: StockCylinder,
+    tool: Tool,
+    cutting: np.ndarray,
+    notes: tuple[str, ...],
+) -> SolidVolume:
+    """Carve a round blank as voxels: one eroded heightfield for each tool direction.
+
+    The directions are binned so that one bin is one cell of arc at the rim. Each tool position keeps
+    its exact place and takes the direction of its bin, so the binning turns a cutter by at most half
+    a cell and never moves it. The tool positions of one direction are sparse on most programs — a
+    helix passes each angle a few times — so each run of them along the axis is eroded in a window of
+    its own. The cost then follows the path and not the size of the blank.
+    """
+    axial, radial = axis_columns(profile.kinematics.rotary_axis)
+    centerline = tuple(float(value) for value in profile.kinematics.centerline_offset)
+    pitch = max(
+        stock.diameter / VOLUME_CELLS,
+        tool.radius / MAX_RADIUS_CELLS,
+        (stock.diameter**2 * stock.length / VOLUME_MAX_VOXELS) ** (1.0 / 3.0),
+    )
+    half = int(np.ceil(stock.radius / pitch))
+    na = int(np.ceil(stock.length / pitch))
+    pad = _pad_cells(tool.radius, pitch)
+    directions = max(MIN_ANGULAR_CELLS, int(np.ceil(2.0 * np.pi * stock.radius / pitch)))
+    # The plane seen along one tool direction: lateral offset from the axis, and position along it.
+    nx, nv = 2 * (half + pad), na + 2 * pad
+
+    centres = (np.arange(2 * half) + 0.5 - half) * pitch
+    first, second = np.meshgrid(centres, centres, indexing="ij")
+    blank = first**2 + second**2 <= stock.radius**2
+    solid = np.repeat(blank[:, :, None], na, axis=2)
+
+    keys, depths = _tool_instances(
+        store, profile, stock, cutting, pitch, directions=directions, half=half, pad=pad, nv=nv
+    )
+    direction, rest = np.divmod(keys, nx * nv)
+    ix, iv = np.divmod(rest, nv)
+    bounds = np.searchsorted(direction, np.arange(directions + 1))
+    for index in np.flatnonzero(np.diff(bounds)):
+        begin, end = bounds[index], bounds[index + 1]
+        angle = (index + 0.5) * 2.0 * np.pi / directions
+        along = first * np.cos(angle) + second * np.sin(angle)
+        lateral = second * np.cos(angle) - first * np.sin(angle)
+        column = np.clip(np.floor(lateral / pitch).astype(np.int64) + half + pad, 0, nx - 1)
+        for low, high, rows in _runs(iv[begin:end], gap=2 * pad):
+            window = np.full((nx, high - low + 1 + 2 * pad), np.inf)
+            window[ix[begin:end][rows], iv[begin:end][rows] - low + pad] = depths[begin:end][rows]
+            surface = _erode(window, tool, (pitch, pitch), pad, wrap_u=False)
+            # Window column ``c`` is cell ``low - pad + c`` of the padded axis, and voxel ``k`` is
+            # cell ``k + pad``.
+            k_low, k_high = max(low - 2 * pad, 0), min(high, na - 1)
+            if k_low > k_high:
+                continue
+            cells = surface[:, k_low + 2 * pad - low : k_high + 2 * pad - low + 1]
+            solid[:, :, k_low : k_high + 1] &= along[:, :, None] < cells[column]
+
+    note = (
+        f"the cut comes within one cutter radius of the rotary axis, so this solid is a voxel model "
+        f"with {pitch:.2g} mm cells; detail finer than a cell is not shown"
+    )
+    return SolidVolume(
+        solid=solid,
+        pitch=pitch,
+        axis_min=stock.axis_min,
+        axial=axial,
+        radial=radial,
+        centerline=centerline,
+        carved=bool(np.count_nonzero(solid) < np.count_nonzero(blank) * na),
+        notes=(*notes, note),
+    )
+
+
+def _tool_instances(
+    store: SegmentStore,
+    profile: MachineProfile,
+    stock: StockCylinder,
+    cutting: np.ndarray,
+    pitch: float,
+    *,
+    directions: int,
+    half: int,
+    pad: int,
+    nv: int,
+) -> tuple[np.ndarray, np.ndarray]:
+    """The deepest tip for each (direction, lateral offset, axial position) cell that a tool visits.
+
+    Returned as sorted flat keys with one depth each. Only the deepest tip of a cell matters, because
+    a cutter moved further along its own axis removes all that it removed before. That is what makes
+    the count of tool positions follow the grid and not the length of the path.
+    """
+    axial, radial = axis_columns(profile.kinematics.rotary_axis)
+    centerline = profile.kinematics.centerline_offset
+    nx = 2 * (half + pad)
+    # Position and rotary angle side by side, so that both are sampled at the same points. The
+    # sampler measures its step on the three position columns only: no norm mixes mm and degrees.
+    source = np.concatenate([store.lin_part, store.rot[:, :, None]], axis=2)
+    keys = np.empty(0, dtype=np.int64)
+    depths = np.empty(0, dtype=np.float64)
+    for chunk in _sample_chunks(source, cutting, pitch * CELL_FRACTION):
+        angle = _tool_angle(chunk[:, 3], profile)
+        index = np.floor(angle / (2.0 * np.pi / directions)).astype(np.int64) % directions
+        centre = (index + 0.5) * 2.0 * np.pi / directions
+        first = chunk[:, radial[0]] - centerline[radial[0]]
+        second = chunk[:, radial[1]] - centerline[radial[1]]
+        depth = first * np.cos(centre) + second * np.sin(centre)
+        lateral = second * np.cos(centre) - first * np.sin(centre)
+        ix = np.floor(lateral / pitch).astype(np.int64) + half + pad
+        iv = np.floor((chunk[:, axial] - stock.axis_min) / pitch).astype(np.int64) + pad
+        inside = (ix >= 0) & (ix < nx) & (iv >= 0) & (iv < nv)
+        key = (index[inside] * nx + ix[inside]) * nv + iv[inside]
+        keys, depths = _min_by_key(
+            np.concatenate([keys, key]), np.concatenate([depths, depth[inside]])
+        )
+    return keys, depths
+
+
+def _min_by_key(keys: np.ndarray, values: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """The sorted distinct keys, and the least value that each one carries."""
+    distinct, inverse = np.unique(keys, return_inverse=True)
+    least = np.full(distinct.size, np.inf)
+    np.minimum.at(least, inverse, values)
+    return distinct, least
+
+
+def _runs(cells: np.ndarray, *, gap: int):
+    """Split ``cells`` into runs that lie more than ``gap`` apart: ``(low, high, member indices)``.
+
+    Two tool positions further apart than twice the padding cannot touch the same voxel, so each run
+    is carved alone.
+    """
+    order = np.argsort(cells, kind="stable")
+    ordered = cells[order]
+    breaks = np.flatnonzero(np.diff(ordered) > gap) + 1
+    for members in np.split(order, breaks):
+        yield int(cells[members].min()), int(cells[members].max()), members
 
 
 # ------------------------------------------------------------------------------------- the passes
@@ -420,7 +650,10 @@ def _sample_chunks(source: np.ndarray, cutting: np.ndarray, step: float):
     starts = source[selected, 0, :]
     ends = source[selected, 1, :]
     delta = ends - starts
-    intervals = np.maximum(1, np.ceil(np.linalg.norm(delta, axis=1) / step)).astype(np.int64)
+    # The step is a length, so only the three position columns count. A fourth column, the rotary
+    # angle of `_tool_instances`, is carried along and must never enter a norm with millimetres.
+    lengths = np.linalg.norm(delta[:, :3], axis=1)
+    intervals = np.maximum(1, np.ceil(lengths / step)).astype(np.int64)
     per_segment = intervals + 1  # both endpoints, so consecutive segments overlap by one point
 
     # Chunk on a cumulative sample count rather than a fixed segment count: one G1 across a large part
