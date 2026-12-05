@@ -123,6 +123,20 @@ def _strip_bom(data: bytes) -> tuple[str | None, bool, bytes]:
     return None, False, data
 
 
+def to_bytes(text: str, like: LoadedFile) -> bytes:
+    """Encode ``text`` for disk the way ``like`` was found there: line ending, encoding and BOM.
+
+    An editor buffer holds LF only, so writing it verbatim would rewrite a CRLF program as LF. A file
+    with mixed endings comes back with its dominant one throughout. `UnicodeEncodeError` propagates:
+    a character the file's encoding cannot hold is the caller's to report, not to replace.
+    """
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
+    if like.newline not in ("", "\n"):
+        text = text.replace("\n", like.newline)
+    bom = next(bom for bom, name in _BOMS if name == like.encoding) if like.had_bom else b""
+    return bom + text.encode(like.encoding)
+
+
 def detect_newline(text: str) -> str:
     """The file's dominant line ending, for round-tripping on save (M5).
 

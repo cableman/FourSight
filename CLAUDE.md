@@ -4,8 +4,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Current state
 
-**M0–M17 are complete.** `src/`, `tests/` and `pyproject.toml` all exist; the suite is **1866 tests**
-and **runs in one process**: `.venv/bin/pytest -q` is green (1865 passed + 1 skipped, ~27 s).
+**M0–M17 are complete.** `src/`, `tests/` and `pyproject.toml` all exist; the suite is **1875 tests**
+and **runs in one process**: `.venv/bin/pytest -q` is green (1874 passed + 1 skipped, ~26 s).
 CI ran green on Ubuntu and Windows for py3.11 and py3.12 through M5; **the M6 matrix has still not been
 run**, though the reason it was expected to fail no longer holds.
 
@@ -21,7 +21,7 @@ window had forgotten was never joined, so quitting destroyed a running thread �
 `QThread` child, not only `_loader` and `_carver`. A window that is garbage-collected **without**
 `close()` is still not joined, so a test that builds its own window must let its workers finish.
 
-**`OPEN.md` is the list of everything still owed** — one gate, one defect and six owed items — and it
+**`OPEN.md` is the list of everything still owed** — one gate, one defect and four owed items — and it
 is the *only* live record of each: `TASKS.md` points at it rather than restating status. Read it before
 picking up work, and put anything newly found there first. One of its items binds on daily work:
 
@@ -409,3 +409,6 @@ overridable and set from `PLAN.md`'s requirement rather than from local measurem
 - Golden tests hash `SegmentStore` geometry per fixture — the main net against refactors that silently move the toolpath.
 - `test_perf.py` asserts parse rate and per-fixture segment counts; the plan's hard numbers decay without it.
 - GUI is verified by a manual test script per milestone, so keep the GUI layer thin.
+- **A modal that no test answers blocks the whole suite, with no message.** `DiffDialog.exec` is stubbed
+  by an autouse fixture in `test_profile_dialog.py`, and `QMessageBox.question` by the `window` fixture.
+  A test that builds its own window or dialog must stub them too.

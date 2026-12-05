@@ -559,7 +559,8 @@ The form edits **text**, not a `MachineProfile`, and every decision below follow
   immediately rather than only after Apply.
 - **Nothing is half-applied.** An unparseable number or a `ProfileError` leaves the previously applied
   profile in force, shows the reason in the dialog, and re-runs nothing. `Save as…` applies first, so a
-  profile FourSight itself would refuse can never reach the disk.
+  profile FourSight itself would refuse can never reach the disk. It then shows the change as a unified
+  diff (`DiffDialog`) before the file chooser, and a refused diff writes nothing.
 
 **The CLI's `--dialect` override is folded into the document at the boundary**, by
 `profile_doc.apply_dialect_override`. Without that the editor would display
@@ -1185,6 +1186,11 @@ by CI's `.[dev]`-only job and by a subprocess test.
 - [ ] Append M30 if missing
 
 Fixes never write to the original file; they modify the editor buffer and the user saves explicitly.
+That sentence constrains the *fix*, not the user. `File → Save` writes the buffer over the loaded path,
+and `Save as…` writes a chosen file and then loads it. `fileio.loader.to_bytes` restores the line
+ending, the encoding and the BOM that the last load from disk found. The window keeps that record
+itself (`MainWindow._on_disk`), because a buffer reload decodes LF UTF-8 text and loses it. The
+document's modified flag is the unsaved state: the title shows it, and Quit, Open and Reload ask first.
 
 **Applying a fix invalidates every line number.** Inserting a preamble shifts all subsequent lines, invalidating every Diagnostic and every `SegmentStore.line` entry — and a second fix's diff will not apply cleanly to a buffer the first one changed. The contract is therefore: **apply exactly one fix → re-parse the whole buffer → re-verify → rebuild segments.** No batch application, no diff rebasing.
 

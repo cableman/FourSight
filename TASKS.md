@@ -1785,7 +1785,8 @@ switch on is a check nobody uses. `PLAN.md` § Editing the profile in the GUI ow
       `src/foursight/gui/app.py`, `tests/test_profile_dialog.py`, `tests/test_main_window.py`,
       `tests/test_gui_app.py`
 
-- **Owed from M8 — the dialog has no diff preview** — `OPEN.md` § 8.
+- [x] **Owed from M8 — the dialog had no diff preview** — *done*. `Save as…` shows a `DiffDialog`
+  against the text the dialog opened with or last wrote.
 - **Owed from M8 — `[axes.*].type` is not editable**, so `[axes.b]` cannot be edited at all —
   `OPEN.md` § 9.
 
@@ -2330,7 +2331,7 @@ makes a profile look more configured than it is.
 ---
 
 **Project status: M0–M17 complete except T0.8/T0.9**, which need a clean Windows VM to launch the bundle on.
-Everything still owed — that gate, one defect and six owed items — is in **`OPEN.md`**.
+Everything still owed — that gate, one defect and four owed items — is in **`OPEN.md`**.
 
 ---
 

@@ -18,6 +18,7 @@ from foursight.fileio.loader import (
     line_starts,
     load,
     load_text,
+    to_bytes,
 )
 from foursight.parser.tokenizer import tokenize
 
@@ -316,3 +317,35 @@ def test_a_directory_is_still_reported_as_an_os_error(tmp_path) -> None:
 
     with pytest.raises(OSError):
         load(tmp_path)
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        b"G21\r\nG1 X1 F100\r\nM30\r\n",
+        codecs.BOM_UTF8 + b"G21\nM30\n",
+        codecs.BOM_UTF16_LE + "G21\r\nM30\r\n".encode("utf-16-le"),
+        b"G21 (caf\xe9)\rM30\r",
+    ],
+)
+def test_an_editor_buffer_goes_back_to_disk_as_the_file_was_found(data: bytes) -> None:
+    """Qt hands back LF-only text; the line ending, encoding and BOM must all return on save."""
+    loaded = load_text(data)
+    buffer = loaded.text.replace("\r\n", "\n").replace("\r", "\n")
+    assert to_bytes(buffer, loaded) == data
+
+
+def test_a_file_with_no_line_ending_is_written_with_lf() -> None:
+    """`newline` is "" for a one-line file with no terminator. A line added later still needs one."""
+    loaded = load_text(b"G21")
+    assert loaded.newline == ""
+    assert to_bytes("G21", loaded) == b"G21"
+    assert to_bytes("G21\nM30\n", loaded) == b"G21\nM30\n"
+
+
+def test_a_character_the_files_encoding_cannot_hold_raises() -> None:
+    """A replaced character would write a different program than the one on screen, with no report."""
+    loaded = load_text(b"G21 (caf\xe9)\n")
+    assert loaded.used_fallback
+    with pytest.raises(UnicodeEncodeError):
+        to_bytes("G21 (\u20ac)\n", loaded)

@@ -146,8 +146,10 @@ The toolpath and the solid are **independent** toggles. Lines over a solid is th
 ![Reviewing a fix before applying it](docs/images/diff-preview.png)
 
 There are eight fixes. Every one is previewed as a unified diff and applied only on confirmation, and
-applied to the **editor buffer** — your file on disk is never written. Note that it currently cannot be:
-there is no `Save` yet, so a fix is reviewable and re-verifiable but not keepable (`OPEN.md` § 10).
+applied to the **editor buffer** — a fix never writes your file on disk. `File → Save` (Ctrl+S) writes
+the buffer over the loaded file, and `Save as…` writes a new one. Both keep the line endings, the
+encoding and the BOM of the file. The title shows `*` while changes are unsaved, and FourSight asks
+before it discards them.
 Applying one fix re-runs the entire pipeline (parse → simulate → verify), because a fix shifts every line
 number after it and a second fix aimed at "line 42" would otherwise land somewhere else.
 
@@ -187,8 +189,8 @@ See `src/foursight/profiles/default_4axis.toml`, which documents every field inl
 changes the profile in memory and re-checks the open program immediately** — so a limit can be tried
 against a real file and the diagnostics list responds, rather than requiring a file edit and a restart.
 
-Nothing is written to disk until `Save as…`, which is also the only way to keep changes to the profile
-that ships inside the package. Three details worth knowing:
+Nothing is written to disk until `Save as…`, which shows the change as a diff first. It is also the only
+way to keep changes to the profile that ships inside the package. Three details worth knowing:
 
 - Optional fields have a **set** checkbox. Clearing it writes *nothing* rather than a zero, because an
   unset limit disables its check and a zero one does not.
@@ -389,7 +391,7 @@ mirrored wrap.
 
 ## Status
 
-M0–M17 complete. **`OPEN.md` lists everything still owed** — one gate, one defect and six owed items,
+M0–M17 complete. **`OPEN.md` lists everything still owed** — one gate, one defect and four owed items,
 each with its evidence and what closing it takes. The gaps that are deliberate design decisions rather
 than debt, all reasoned out in `PLAN.md`:
 

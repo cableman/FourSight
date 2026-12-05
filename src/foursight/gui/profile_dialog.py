@@ -23,6 +23,7 @@ Four decisions that are not cosmetic:
 """
 
 from pathlib import Path
+from types import SimpleNamespace
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
@@ -42,6 +43,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from foursight.fix.differ import unified_diff
+from foursight.gui.diff_dialog import DiffDialog
 from foursight.gui.mach3_import import MACH3_FILTER, Mach3ImportDialog
 from foursight.machine.mach3_xml import read as read_mach3
 from foursight.machine.profile import ProfileError, default_profile_path
@@ -86,6 +89,8 @@ class ProfileDialog(QDialog):
         super().__init__(parent)
         self.document = document
         self.path = path
+        #: The text the dialog opened with, or last wrote. `Save as…` shows its diff against this.
+        self._saved_text = document.text
         self.setWindowTitle("Machine profile")
         self.resize(720, 760)
 
@@ -283,6 +288,8 @@ class ProfileDialog(QDialog):
             return None
         if pending and not self.apply():
             return None
+        if self.document.text != self._saved_text and not self._review():
+            return None
         suggested = str(self.path.parent if self.path else Path.home())
         chosen, _ = QFileDialog.getSaveFileName(
             self, "Save machine profile", suggested, PROFILE_FILTER
@@ -299,8 +306,33 @@ class ProfileDialog(QDialog):
             QMessageBox.warning(self, "Cannot save profile", f"{target}\n\n{error}")
             return None
         self.path = target
+        self._saved_text = self.document.text
         self._refresh_heading()
         return target
+
+    def _review(self) -> bool:
+        """Show what `Save as…` will write as a unified diff. Returns whether the user accepted it.
+
+        `DiffDialog` reads only these six attributes, so two namespaces stand in for a `Fix` and a
+        `FixResult`: a profile edit is not a fix and has no transform to register.
+        """
+        name = self.path.name if self.path else "profile.toml"
+        review = DiffDialog(
+            SimpleNamespace(
+                title="Save machine profile",
+                description="The changes that Save as… writes to the file you choose next.",
+                destructive=False,
+            ),
+            SimpleNamespace(
+                note="",
+                diff=unified_diff(self._saved_text, self.document.text, path=name),
+                applied=True,
+            ),
+            self,
+        )
+        review.setWindowTitle("Review profile changes")
+        review.apply_button.setText("Save as…")
+        return review.exec() == QDialog.Accepted
 
 
 class _GroupEditor:

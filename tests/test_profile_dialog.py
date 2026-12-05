@@ -35,6 +35,17 @@ def shipped() -> ProfileDocument:
     return ProfileDocument.from_text(DEFAULT_PROFILE_PATH.read_text(encoding="utf-8"))
 
 
+@pytest.fixture(autouse=True)
+def accept_the_diff_preview(monkeypatch) -> None:
+    """`Save as…` shows a modal diff first. A modal that nothing answers blocks the whole run, and
+    two tests here build their own dialog, so the stub cannot live on the `dialog` fixture."""
+    from PySide6.QtWidgets import QDialog
+
+    from foursight.gui.diff_dialog import DiffDialog
+
+    monkeypatch.setattr(DiffDialog, "exec", lambda self: QDialog.Accepted)
+
+
 @pytest.fixture
 def dialog(qt_app, shipped):
     from foursight.gui.profile_dialog import ProfileDialog
@@ -290,6 +301,30 @@ def test_save_as_refuses_to_write_a_profile_that_would_not_load(
     row(dialog, "axes.x", "min").editors[0].setText("900.0")
     assert dialog.save_as() is None
     assert not target.exists(), "a file FourSight itself would refuse must not reach the disk"
+
+
+def test_save_as_shows_the_diff_first_and_a_refusal_writes_nothing(
+    dialog, tmp_path, monkeypatch
+) -> None:
+    from PySide6.QtWidgets import QDialog, QFileDialog
+
+    from foursight.gui.diff_dialog import DiffDialog
+
+    shown = []
+
+    def refuse(self):
+        shown.append(self.view.toPlainText())
+        return QDialog.Rejected
+
+    monkeypatch.setattr(DiffDialog, "exec", refuse)
+    monkeypatch.setattr(
+        QFileDialog, "getSaveFileName", staticmethod(lambda *a, **k: (str(tmp_path / "m.toml"), ""))
+    )
+    row(dialog, "limits", "max_feed").editors[0].setText("1500.0")
+
+    assert dialog.save_as() is None
+    assert len(shown) == 1 and "+max_feed = 1500" in shown[0]
+    assert list(tmp_path.iterdir()) == []
 
 
 def test_a_cancelled_save_writes_nothing(dialog, tmp_path, monkeypatch) -> None:

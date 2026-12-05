@@ -50,6 +50,7 @@ def window(qt_app, profile, monkeypatch):
     from foursight.gui.main_window import MainWindow
 
     monkeypatch.setattr(QMessageBox, "warning", staticmethod(lambda *a, **k: None))
+    monkeypatch.setattr(QMessageBox, "question", staticmethod(lambda *a, **k: QMessageBox.Discard))
     try:
         return MainWindow(profile)
     except Exception as error:  # pragma: no cover - environment-dependent
@@ -764,6 +765,44 @@ def test_the_file_on_disk_is_never_written(window, tmp_path, auto_accept) -> Non
     window.run_fix("fix.append-program-end")
     wait_for_load(window)
     assert path.read_bytes() == original
+
+
+def test_saving_after_a_fix_restores_the_files_line_endings(window, tmp_path, auto_accept) -> None:
+    """The second half of the contract: the user saves explicitly, and a CRLF file stays CRLF."""
+    path = tmp_path / "crlf.nc"
+    original = b"G21 G90 G94\r\nG1 X10 Y10 F600\r\nG1 X20\r\n"
+    path.write_bytes(original)
+    window.open_file_and_wait(path)
+    assert not window.isWindowModified()
+
+    assert window.run_fix("fix.append-program-end") is True
+    wait_for_load(window)
+    assert window.isWindowModified(), "an applied fix is an unsaved change"
+
+    assert window.save() is True
+    data = path.read_bytes()
+    assert data != original and b"M30" in data
+    assert data.count(b"\n") == data.count(b"\r\n"), "a bare LF reached a CRLF file"
+    assert data.decode("utf-8").replace("\r\n", "\n") == window.editor.toPlainText()
+    assert not window.isWindowModified()
+
+
+def test_quitting_with_unsaved_changes_asks_first(
+    window, tmp_path, auto_accept, monkeypatch
+) -> None:
+    from PySide6.QtWidgets import QMessageBox
+
+    path = write_program(tmp_path, "G21 G90 G94\nG1 X10 F600\n")
+    original = path.read_bytes()
+    window.open_file_and_wait(path)
+    window.run_fix("fix.append-program-end")
+    wait_for_load(window)
+
+    monkeypatch.setattr(QMessageBox, "question", staticmethod(lambda *a, **k: QMessageBox.Cancel))
+    assert window.close() is False, "Cancel must keep the window open"
+    monkeypatch.setattr(QMessageBox, "question", staticmethod(lambda *a, **k: QMessageBox.Save))
+    assert window.close() is True
+    assert path.read_bytes() != original, "Save in the prompt did not write the file"
 
 
 def test_a_refused_fix_leaves_the_buffer_alone(window, tmp_path, auto_accept) -> None:

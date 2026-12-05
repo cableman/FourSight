@@ -36,6 +36,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from foursight.fileio.loader import LoadedFile, to_bytes
 from foursight.fix.engine import FixContext, FixHistory, apply_fix, get_fix, load_builtin_fixes
 from foursight.gui.background import BufferLoader, ProgramLoader, SolidCarver
 from foursight.gui.diagnostics_panel import DiagnosticsPanel
@@ -97,6 +98,9 @@ class MainWindow(QMainWindow):
         #: superseded carve — the user switched frames, loaded another file, or turned the solid off —
         #: lands nowhere instead of drawing the previous program's surface.
         self._carver: SolidCarver | None = None
+        #: What the last load from **disk** found: encoding, BOM and line ending. `program.loaded`
+        #: cannot answer after a fix, because a buffer reload decodes LF UTF-8 text.
+        self._on_disk: LoadedFile | None = None
         #: True only while `_on_solid_toggled` is flipping `Part coordinates` itself, so the frame
         #: toggle's own re-carve does not race the one that is about to follow it.
         self._switching_frame_for_solid = False
@@ -105,7 +109,9 @@ class MainWindow(QMainWindow):
         #: forming a loop.
         self._suppress_playback_seek = False
 
-        self.setWindowTitle("FourSight")
+        # `[*]` from the start: Qt warns on `setWindowModified` when the title has no placeholder, and
+        # the first load toggles the flag before `_show` sets the program's title.
+        self.setWindowTitle("FourSight[*]")
         self.resize(1280, 800)
 
         self.viewport = ToolpathViewport()
@@ -179,6 +185,8 @@ class MainWindow(QMainWindow):
         # carries the sub-segment position and drives the tool marker. A segment index cannot express
         # where inside a move the tool is, which is the whole difference between scrubbing and playing.
         self.timeline.advanced.connect(self._on_advanced)
+        # Qt owns the unsaved flag: typing sets it, and the `[*]` in the window title shows it.
+        self.editor.document().modificationChanged.connect(self.setWindowModified)
 
         self._build_menus()
         self.statusBar().showMessage("Open a G-code file to begin  (Ctrl+O)")
@@ -190,6 +198,8 @@ class MainWindow(QMainWindow):
         self._add(file_menu, "&Open…", QKeySequence.Open, self.prompt_for_file)
         self.reload_action = self._add(file_menu, "&Reload", QKeySequence.Refresh, self.reload)
         self.reload_action.setEnabled(False)
+        self._add(file_menu, "&Save", QKeySequence.Save, self.save)
+        self._add(file_menu, "Save &as…", QKeySequence.SaveAs, self.save_as)
         file_menu.addSeparator()
         self._add(file_menu, "&Machine profile…", QKeySequence("Ctrl+M"), self.show_profile_dialog)
         file_menu.addSeparator()
@@ -249,7 +259,7 @@ class MainWindow(QMainWindow):
         view_menu.addAction(self.part_coordinates_action)
 
         view_menu.addSeparator()
-        # Ctrl+D, not Ctrl+S (taken by nothing yet but reserved by every habit) and emphatically not
+        # Ctrl+D, not Ctrl+S (which is Save) and emphatically not
         # Ctrl+P, which has meant "part coordinates" since T4.5. The two are related — a cylinder carve
         # *is* part coordinates — but they are separate questions and a user who has learned one
         # shortcut should not find it doing the other.
@@ -285,6 +295,8 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------------------------ opening
 
     def prompt_for_file(self) -> None:
+        if not self._confirm_discard():
+            return
         path, _ = QFileDialog.getOpenFileName(
             self, "Open G-code", self._last_directory, GCODE_FILTER
         )
@@ -313,7 +325,7 @@ class MainWindow(QMainWindow):
             path, self.profile, block_delete=self.block_delete, parent=self
         )
         self._loader.progressed.connect(self._on_progress)
-        self._loader.loaded.connect(self._on_loaded)
+        self._loader.loaded.connect(self._on_file_loaded)
         self._loader.failed.connect(lambda message: self._on_failed(path, message))
         self._loader.cancelled.connect(lambda: self._on_cancelled(path))
         self._loader.verified.connect(self._on_verified)
@@ -378,6 +390,12 @@ class MainWindow(QMainWindow):
         if program.path is not None:
             self._last_directory = str(program.path.parent)
 
+    def _on_file_loaded(self, program: OpenedProgram) -> None:
+        """A load from disk: the buffer now equals the file, and the file's format is known."""
+        self._on_loaded(program)
+        self._on_disk = program.loaded
+        self.editor.document().setModified(False)
+
     def _on_failed(self, path: Path, message: str) -> None:
         self._set_busy(False)
         self._report_failure(path, message)
@@ -430,8 +448,58 @@ class MainWindow(QMainWindow):
 
     def reload(self) -> None:
         """Re-read the current file from disk, for an edit made in another editor."""
-        if self.program is not None and self.program.path is not None:
+        if self.program is not None and self.program.path is not None and self._confirm_discard():
             self.open_file(self.program.path)
+
+    # ------------------------------------------------------------------ saving
+
+    def save(self) -> bool:
+        """Write the buffer over the loaded file. Returns whether it reached the disk.
+
+        PLAN.md § Fix Engine forbids a *fix* to write the file. This is the user's explicit act.
+        """
+        if self.program is None:
+            return False
+        if self.program.path is None:
+            return self.save_as()
+        return self._write(self.program.path)
+
+    def save_as(self) -> bool:
+        """Write the buffer to a chosen file, then load that file so the window describes it."""
+        if self.program is None:
+            return False
+        chosen, _ = QFileDialog.getSaveFileName(
+            self, "Save G-code as", self._last_directory, GCODE_FILTER
+        )
+        if not chosen or not self._write(Path(chosen)):
+            return False
+        self.open_file(chosen)
+        return True
+
+    def _write(self, path: Path) -> bool:
+        try:
+            path.write_bytes(to_bytes(self.editor.toPlainText(), self._on_disk))
+        except (OSError, UnicodeEncodeError) as error:
+            QMessageBox.warning(self, "Cannot save file", f"{path}\n\n{error}")
+            return False
+        self.editor.document().setModified(False)
+        self.statusBar().showMessage(f"Saved {path.name}")
+        return True
+
+    def _confirm_discard(self) -> bool:
+        """Ask before unsaved changes are lost. Returns whether the caller may continue."""
+        if self.program is None or not self.editor.document().isModified():
+            return True
+        answer = QMessageBox.question(
+            self,
+            "Unsaved changes",
+            "The program has changes that are not saved.",
+            QMessageBox.Save | QMessageBox.Discard | QMessageBox.Cancel,
+            QMessageBox.Save,
+        )
+        if answer == QMessageBox.Save:
+            return self.save()
+        return answer == QMessageBox.Discard
 
     def _show(self, program: OpenedProgram) -> None:
         self.program = program
@@ -465,7 +533,7 @@ class MainWindow(QMainWindow):
         self.reload_action.setEnabled(program.path is not None)
 
         name = program.path.name if program.path else "(buffer)"
-        self.setWindowTitle(f"{name} — FourSight")
+        self.setWindowTitle(f"{name}[*] — FourSight")
         self.statusBar().showMessage(f"{name}  ·  {program.summary.headline}")
         self._update_banner(program)
 
@@ -488,7 +556,7 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(f"Could not open {path.name} — still showing {kept}")
 
     def closeEvent(self, event) -> None:
-        """Stop and join every worker thread before the window goes away.
+        """Ask about unsaved changes, then stop and join every worker thread.
 
         A QThread outliving its parent widget is how a clean exit turns into a crash on shutdown: the
         worker would emit into a deleted receiver. `wait` is bounded because the worker only notices
@@ -499,6 +567,9 @@ class MainWindow(QMainWindow):
         superseded load, a solid switched off during the carve, and a carve replaced by a newer one.
         Each worker has the window as its parent, so `findChildren` sees all of them.
         """
+        if not self._confirm_discard():
+            event.ignore()
+            return
         self._loader = self._carver = None
         workers = self.findChildren(QThread)
         for worker in workers:
@@ -666,8 +737,13 @@ class MainWindow(QMainWindow):
         """
         # Guarded for `_show`'s reason, and one more: the program still on screen is the *old* one, so a
         # seek here would move the play head using the pre-fix store's line numbers.
+        # `setPlainText` clears the document's modified flag, and a fix is exactly an unsaved change.
+        # A profile re-check passes the same text, so the flag only ever turns on here.
+        document = self.editor.document()
+        modified = document.isModified() or text != self.editor.toPlainText()
         with self._without_playback_seek():
             self.editor.setPlainText(text)
+        document.setModified(modified)
         self._cancel_running_load()
         self._loader = BufferLoader(
             text,
