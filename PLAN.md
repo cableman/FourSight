@@ -1828,7 +1828,7 @@ each angle. A cutter near the axis spans most angles at once, and one that passe
 side from the inside, so the map showed a deep groove with a solid centre where the real part is cut
 through. The file that showed this is a V-bit cutout to 2.6 mm past the axis. When the tool tip
 reaches the inner half of the bar (`VOLUME_REACH`), or comes within one cutter radius of the axis,
-`carve` returns a `SolidVolume`: boolean voxels in part coordinates, `VOLUME_CELLS` across the
+`carve` returns a `SolidVolume`: voxels in part coordinates, `VOLUME_CELLS` across the
 diameter. At half the radius the radial map draws a groove twice too narrow, which is the point where
 that error is plainer than the coarser cells of the volume.
 
@@ -1842,9 +1842,15 @@ that error is plainer than the coarser cells of the volume.
 - **The tool direction comes from A and the tip from `lin_part`.** A table turns the tool by −A in the
   part, a head by +A. A test carves the same slot at A0 and A90 and compares, because a wrong sign gives
   a plausible solid with the cut 8 mm too shallow.
+- **A voxel holds a density, not a flag.** Near a surface the value is one half plus the distance
+  inside that surface, over `VOLUME_RAMP` cells, so the surface is where the value is one half and not
+  on the nearest cell face. The blank is filled that way from its radius, and each cut lowers the
+  value by the same rule along the tool. A volume of flags gave normals 3.6° off radial on a round bar,
+  in a pattern that followed the grid, and it showed as streaks along the bar.
 - **The mesh is the voxel boundary, smoothed.** Blocks are lit as terraces. Normals and a move of at
-  most one cell both come from the occupancy blurred over one cell, so a round bar is round and a flat
-  face stays flat. An edge is rounded over about one cell, and the solid's note says so.
+  most one cell both come from the density blurred over one cell, so a round bar is round and a flat
+  face stays flat. An edge is rounded over about one cell, and the solid's note says so. The wall of
+  a slot is still set to the nearest cell across the tool, so it shows a faint texture.
 - **Limits.** The volume is coarser than the radial map, so the map keeps the shallow cuts. A
   radial map of a cut to just above half the radius still shows the groove up to twice too narrow.
   Under a rotary axis along Z the tool is parallel to the axis, and the radial map is used as before.

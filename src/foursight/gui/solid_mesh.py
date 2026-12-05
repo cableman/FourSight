@@ -135,12 +135,16 @@ def _volume_mesh(volume: SolidVolume) -> SolidMesh | None:
     The faces are the cell faces between a solid voxel and an empty one, which is closed by
     construction. Blocks alone give a correct solid that looks wrong: each face has an axis-aligned
     normal, so a round surface is lit as terraces. Two steps repair that, and both read one field,
-    the occupancy blurred over one cell:
+    the density of the volume blurred over one cell:
 
     - the **normal** of a vertex is the downhill direction of that field, so it turns smoothly round
       a curve and stays exact on a flat face;
     - the **position** of a vertex moves along its normal to where the field is one half, by at most
       one cell. A flat face does not move at all, because the field is one half on it already.
+
+    The density is what makes both exact and not only smooth: near a surface it holds the distance
+    to that surface, so "one half" is the surface itself and not the nearest cell face. A field of
+    flags gave normals 3.6 degrees wrong on a round bar, which showed as streaks along it.
 
     The cost is that an edge is rounded over about one cell, which the solid's note states.
     """
@@ -150,7 +154,7 @@ def _volume_mesh(volume: SolidVolume) -> SolidMesh | None:
     ni, nj, nk = solid.shape
     padded = np.pad(solid, 1)
 
-    density = _blur(padded.astype(np.float32))
+    density = _blur(np.pad(volume.density, 1))
     # A lattice corner touches eight voxels, and takes their mean.
     corners = sum(
         density[di : di + ni + 1, dj : dj + nj + 1, dk : dk + nk + 1]

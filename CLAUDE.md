@@ -255,7 +255,9 @@ These are the ones that are easy to violate silently. `PLAN.md` has the reasonin
   and cannot hold a cut that passes the axis: it showed a solid centre where the part is cut through. A
   cut that reaches the inner half of the bar (`VOLUME_REACH`) returns a
   `SolidVolume`, voxels in part coordinates. It is the same erosion, once for each tool direction, and
-  the solid is what stays under all of them. Do not make the volume the only model: it has
+  the solid is what stays under all of them. A voxel holds a **density**, one half at a surface and
+  rising with depth, and never a flag: the mesh takes its normals from the slope of that value, and
+  flags gave a round bar streaks that followed the grid. Do not make the volume the only model: it has
   `VOLUME_CELLS` across the diameter against `TARGET_CELLS` along the map, so an ordinary engraving
   would lose most of its detail. The tool direction comes from A (−A for a table, +A for a head) and
   the tip from `lin_part`; a wrong sign still gives a plausible solid, and

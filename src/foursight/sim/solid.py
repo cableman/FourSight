@@ -107,6 +107,10 @@ VOLUME_MAX_VOXELS = 9_000_000
 #: the factor R / r. At half the radius that is a factor of two, which is the point where the error
 #: is plainer than the coarser cells of the volume.
 VOLUME_REACH = 0.5
+#: Cells over which the density of a volume falls from full to empty across a surface. The mesh reads
+#: its normals from the slope of the density, over about two cells to each side of a vertex. With a
+#: narrower fall the density is flat inside that reach, and the normals lean toward the grid axes.
+VOLUME_RAMP = 3.0
 
 
 class SolidError(Exception):
@@ -409,9 +413,15 @@ def _carve_cylinder(
 class SolidVolume:
     """A round blank as voxels, for a cut that a radial map cannot hold.
 
-    ``solid[i, j, k]`` is True where material is left. ``i`` and ``j`` run along the two radial columns
-    and ``k`` along the rotary axis, all in **part** coordinates, with cubic cells of ``pitch``. The
-    centre of the ``i, j`` plane is the rotary centreline.
+    ``density[i, j, k]`` is how much of a cell is material, from 0 to 1, and a cell is solid from one
+    half up. ``i`` and ``j`` run along the two radial columns and ``k`` along the rotary axis, all in
+    **part** coordinates, with cubic cells of ``pitch``. The centre of the ``i, j`` plane is the rotary
+    centreline.
+
+    The value is not a flag, and that is what lets the mesh be smooth. A cell near a surface holds one
+    half plus its distance inside that surface, as a fraction of `VOLUME_RAMP` cells. The surface is
+    then where the value is one half, at a place *between* the cell centres. A flag would put every
+    surface on a cell face, and a round bar would be lit as a stack of steps.
 
     The model is the same idea as the heightfield, applied once for each tool direction. Seen along the
     tool, the cut *is* a heightfield: the deepest tip position over a plane, eroded by the cutter's
@@ -419,7 +429,7 @@ class SolidVolume:
     axis, a cavity near it and an undercut are all cases of that rule, with no special treatment.
     """
 
-    solid: np.ndarray  # (2h, 2h, na) bool
+    density: np.ndarray  # (2h, 2h, na) float32
     pitch: float
     axis_min: float
     axial: int
@@ -430,6 +440,11 @@ class SolidVolume:
     notes: tuple[str, ...] = ()
     kind: str = "volume"
     part_coordinates: bool = True
+
+    @property
+    def solid(self) -> np.ndarray:
+        """Where material is left, as booleans."""
+        return self.density >= 0.5
 
 
 def _tool_angle(degrees: np.ndarray, profile: MachineProfile) -> np.ndarray | None:
@@ -491,7 +506,8 @@ def _carve_volume(
         tool.radius / MAX_RADIUS_CELLS,
         (stock.diameter**2 * stock.length / VOLUME_MAX_VOXELS) ** (1.0 / 3.0),
     )
-    half = int(np.ceil(stock.radius / pitch))
+    # A margin outside the rim, so that the fall of the density to empty is inside the grid there too.
+    half = int(np.ceil(stock.radius / pitch + VOLUME_RAMP / 2.0)) + 1
     na = int(np.ceil(stock.length / pitch))
     pad = _pad_cells(tool.radius, pitch)
     directions = max(MIN_ANGULAR_CELLS, int(np.ceil(2.0 * np.pi * stock.radius / pitch)))
@@ -500,8 +516,11 @@ def _carve_volume(
 
     centres = (np.arange(2 * half) + 0.5 - half) * pitch
     first, second = np.meshgrid(centres, centres, indexing="ij")
-    blank = first**2 + second**2 <= stock.radius**2
-    solid = np.repeat(blank[:, :, None], na, axis=2)
+    # One half at the rim, rising with depth over `VOLUME_RAMP` cells: see `SolidVolume`.
+    ramp = pitch * VOLUME_RAMP
+    rim = np.clip(0.5 + (stock.radius - np.hypot(first, second)) / ramp, 0.0, 1.0)
+    blank = rim.astype(np.float32)
+    density = np.repeat(blank[:, :, None], na, axis=2)
 
     keys, depths = _tool_instances(
         store, profile, stock, cutting, pitch, directions=directions, half=half, pad=pad, nv=nv
@@ -531,20 +550,25 @@ def _carve_volume(
                 continue
             cells = surface[:, k_low + 2 * pad - low : k_high + 2 * pad - low + 1]
             under = (column >= x_low) & (column <= x_high)
-            solid[under, k_low : k_high + 1] &= along[under, None] < cells[column[under] - x_low]
+            # The same rule for a cut: one half where the cutter's surface is, measured along the
+            # tool. Where no tool passed, the surface is at infinity and the cell keeps its value.
+            left = 0.5 + (cells[column[under] - x_low] - along[under, None]) / ramp
+            density[under, k_low : k_high + 1] = np.minimum(
+                density[under, k_low : k_high + 1], np.clip(left, 0.0, 1.0)
+            )
 
     note = (
         f"the cut reaches the inner half of the bar, so this solid is a voxel model "
         f"with {pitch:.2g} mm cells; detail finer than a cell is not shown"
     )
     return SolidVolume(
-        solid=solid,
+        density=density,
         pitch=pitch,
         axis_min=stock.axis_min,
         axial=axial,
         radial=radial,
         centerline=centerline,
-        carved=bool(np.count_nonzero(solid) < np.count_nonzero(blank) * na),
+        carved=bool(np.any(density < blank[:, :, None])),
         notes=(*notes, note),
     )
 

@@ -2378,7 +2378,9 @@ solid centre where the part is cut through. `PLAN.md` § Solid view has the desi
 - [x] **T20.1 — `SolidVolume`.** `sim/solid.py` carves a round blank as voxels when the tip reaches
       the inner half of the bar: one eroded heightfield for each tool direction.
 - [x] **T20.2 — the voxel mesh.** `gui/solid_mesh.py` draws the voxel boundary, with normals and
-      positions smoothed from the blurred occupancy.
+      positions smoothed from the density of the volume.
+- [x] **T20.3 — a density in each voxel.** One half at a surface, rising with depth. It removed the
+      streaks that a volume of flags left along a round bar.
 
 ---
 

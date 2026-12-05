@@ -266,13 +266,16 @@ def test_a_volume_mesh_is_closed():
 
 def test_a_volume_mesh_is_round_and_lit_from_outside():
     """Voxels alone are a stack of blocks. The smoothing must give a round bar its radius back, and
-    normals that point out of it."""
+    normals that point out of it.
+
+    The normal bound is the test for streaks. A volume of flags gave normals 3.6 degrees off radial on
+    average and 14 at worst, in a pattern that followed the grid, and the eye read it as lines along
+    the bar. The density holds them within 2 degrees."""
     volume, mesh = volume_mesh()
     # The uncut end of the bar, away from the slot and from the end face.
     band = (mesh.vertices[:, 1] > 5.0) & (mesh.vertices[:, 1] < 30.0)
     radial = mesh.vertices[band][:, [0, 2]] - np.array([0.0, -26.0])
     radius = np.linalg.norm(radial, axis=1)
-    assert np.all(np.abs(radius - CYLINDER.radius) < volume.pitch), "the surface is not on the bar"
-    assert np.abs(radius - CYLINDER.radius).mean() < 0.25 * volume.pitch, "still a stack of blocks"
+    assert np.all(np.abs(radius - CYLINDER.radius) < 0.25 * volume.pitch), "not on the bar"
     outward = np.sum(mesh.normals[band][:, [0, 2]] * radial, axis=1) / radius
-    assert outward.min() > 0.9
+    assert outward.min() > np.cos(np.radians(2.0)), "normals lean toward the grid: streaks"
